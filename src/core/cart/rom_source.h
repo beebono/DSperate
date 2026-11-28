@@ -35,6 +35,8 @@ public:
   enum class Preload : u8 { Auto, On, Off };
   static void set_preload(Preload p);
   static Preload preload();
+  // MemAvailable from /proc/meminfo, 0 when unknown.
+  static u64 mem_available();
 
   ~RomSource();
   RomSource(const RomSource&) = delete;

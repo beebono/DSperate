@@ -2148,7 +2148,11 @@ sdl_ready:
   }
   nds.rom_cache_dir = cfg.str("paths.cache", "");
   nds.rom_cache_max_bytes = static_cast<u64>(std::max(0, cfg.num("cart.cache_mb", 2048))) << 20;
-  const bool cache_session = cfg.str("cart.cache", "keep") == "session";
+  // off (and its old name, session): nothing kept. Unpacked into memory when
+  // it fits, else to the cache and deleted when the game closes.
+  const std::string cache_mode = cfg.str("cart.cache", "keep");
+  const bool cache_session = cache_mode == "off" || cache_mode == "session";
+  nds.rom_unzip_in_memory = cache_session;
   // Every unpacked image goes except the one this launch is about to use.
   if (clear_cache) {
     std::string keep;

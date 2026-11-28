@@ -66,8 +66,9 @@ bool on_network_fs(int fd) {
 #endif
 }
 
-// MemAvailable, or 0 when unknown.
-u64 mem_available() {
+} // namespace
+
+u64 RomSource::mem_available() {
 #if defined(__linux__)
   if (std::FILE* f = std::fopen("/proc/meminfo", "r")) {
     char line[128]; u64 kb = 0;
@@ -78,7 +79,6 @@ u64 mem_available() {
 #endif
   return 0;
 }
-} // namespace
 
 void RomSource::set_preload(Preload p) { g_preload = p; }
 RomSource::Preload RomSource::preload() { return g_preload; }

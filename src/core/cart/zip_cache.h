@@ -11,6 +11,11 @@
 // the entry's name/CRC/size; a mismatch rebuilds it. The image is written to
 // `.part` and renamed into place, so a power cut mid-extraction leaves
 // nothing mistakable for a ROM, and the CRC is checked as bytes go out.
+//
+// With `in_memory` (cart.cache = off) nothing is kept: a deflated entry is
+// inflated straight into RAM when it fits in MemAvailable with
+// MEMORY_HEADROOM to spare, and only otherwise unpacked to the cache as above
+// (the caller deletes that image when it is done with it).
 #pragma once
 
 #include <atomic>
@@ -29,11 +34,19 @@ struct ZipOpen {
   ZipProgress progress = nullptr;   // called during extraction with bytes done/total; null for none
   void* progress_user = nullptr;
   std::atomic<bool>* cancel = nullptr;   // set to abandon extraction; open_zip fails with "cancelled"
+  bool in_memory = false;     // inflate into RAM when it fits, the cache only as the fallback
+  u64 mem_available = 0;      // what counts as free for that test; 0 reads MemAvailable (tests set it)
   // Filled in on success.
   std::string chosen;         // the entry's name
   std::string cache_path;     // the extracted image, empty when mapped in place
   bool extracted = false;     // true when the image was (re)built this time
+  bool in_ram = false;        // inflated into memory: no file anywhere
 };
+
+// What in_memory leaves free beyond the image: an inflated image is anonymous
+// memory, not page cache the kernel can drop, and the GPU, JIT and texture
+// caches are all allocated after the ROM loads.
+constexpr u64 MEMORY_HEADROOM = 256ull << 20;
 
 // Opens `path` (an archive) as a RomSource. Null with a reason in `err`.
 std::unique_ptr<RomSource> open_zip(const std::string& path, ZipOpen& how, std::string& err);

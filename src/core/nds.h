@@ -74,6 +74,7 @@ struct NDS {
   // be written (cart/zip_cache.h), and a progress callback. Set before load_rom.
   std::string rom_cache_dir;
   u64 rom_cache_max_bytes = 0;                 // 0: no limit
+  bool rom_unzip_in_memory = false;            // cart.cache = off: inflate into RAM when it fits (ZipOpen::in_memory)
   cart::ZipProgress rom_progress = nullptr;
   void* rom_progress_user = nullptr;
   std::atomic<bool>* rom_cancel = nullptr;     // set from another thread to abandon the extraction

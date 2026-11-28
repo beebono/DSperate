@@ -387,6 +387,7 @@ bool NDS::load_rom(const std::string& path) {
     cart::ZipOpen how;
     how.fallback_dir = rom_cache_dir;
     how.max_bytes = rom_cache_max_bytes;
+    how.in_memory = rom_unzip_in_memory;
     how.progress = rom_progress; how.progress_user = rom_progress_user;
     how.cancel = rom_cancel;
     src = cart::open_zip(path, how, err);

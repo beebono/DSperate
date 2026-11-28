@@ -10,6 +10,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fstream>
+#include <new>
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -99,6 +100,16 @@ bool file_sink(void* user, const u8* p, size_t n) {
   return std::fwrite(p, 1, n, s.f) == n;
 }
 
+// Reserved to the entry's size up front, so a push never reallocates.
+struct MemSink { std::vector<u8>* out; std::atomic<bool>* cancel; };
+bool mem_sink(void* user, const u8* p, size_t n) {
+  MemSink& s = *static_cast<MemSink*>(user);
+  if (s.cancel && s.cancel->load()) return false;
+  if (n > s.out->capacity() - s.out->size()) return false;   // more than the entry declared
+  s.out->insert(s.out->end(), p, p + n);
+  return true;
+}
+
 u64 remove_entry(const CacheEntry& e) {
   std::remove(e.image.c_str());
   if (!e.tag.empty()) std::remove(e.tag.c_str());
@@ -183,7 +194,7 @@ std::string zip_cache_path(const std::string& zip_path, const std::string& dir_o
 
 std::unique_ptr<RomSource> open_zip(const std::string& path, ZipOpen& how, std::string& err) {
   err.clear();
-  how.chosen.clear(); how.cache_path.clear(); how.extracted = false;
+  how.chosen.clear(); how.cache_path.clear(); how.extracted = false; how.in_ram = false;
 
   std::unique_ptr<RomSource> archive = RomSource::map_file(path, err);
   if (!archive) return nullptr;
@@ -198,6 +209,26 @@ std::unique_ptr<RomSource> open_zip(const std::string& path, ZipOpen& how, std::
 
   if (e.stored()) {
     return RomSource::map_file(path, e.data_off, e.usize, err);
+  }
+
+  if (how.in_memory) {
+    const u64 avail = how.mem_available ? how.mem_available : RomSource::mem_available();
+    if (avail >= e.usize + MEMORY_HEADROOM) {
+      std::vector<u8> image;
+      bool alloc_ok = true;
+      try { image.reserve(static_cast<size_t>(e.usize)); } catch (const std::bad_alloc&) { alloc_ok = false; }
+      if (alloc_ok) {
+        MemSink sink{&image, how.cancel};
+        if (!inflate_entry(zip, size, e, mem_sink, &sink, how.progress, how.progress_user, err)) {
+          if (how.cancel && how.cancel->load()) err = "cancelled";
+          return nullptr;
+        }
+        how.in_ram = true;
+        return RomSource::from_memory(std::move(image));
+      }
+    }
+    std::fprintf(stderr, "rom: %llu MB free is too little to unpack %llu MB into memory; unpacking to the cache\n",
+                 static_cast<unsigned long long>(avail >> 20), static_cast<unsigned long long>(e.usize >> 20));
   }
 
   struct stat zst{};

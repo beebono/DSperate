@@ -558,6 +558,42 @@ void test_cache() {
     CHECK(!exists(o.cache_path) && !exists(o.cache_path + ".part") && !exists(o.cache_path + ".tag"));
     unlink(path.c_str());
   }
+  // In memory (cart.cache = off): no file anywhere while it fits, the cache
+  // when it does not, and a cancel still fails as "cancelled".
+  {
+    const std::string sub = dir + "/mem";
+    mkdir(sub.c_str(), 0755);
+    Zip z; z.add("m.nds", rom, 8); z.finish();
+    const std::string path = write_temp_zip(sub, "m.zip", z);
+    cart::ZipOpen fits; fits.in_memory = true; fits.mem_available = cart::MEMORY_HEADROOM + rom.size();
+    long progress_calls = 0;
+    fits.progress = [](void* u, u64 done, u64 total) { ++*static_cast<long*>(u); CHECK(done <= total); };
+    fits.progress_user = &progress_calls;
+    auto src = cart::open_zip(path, fits, err);
+    CHECK(src && err.empty() && fits.in_ram && !fits.extracted && fits.cache_path.empty() && fits.chosen == "m.nds");
+    CHECK(progress_calls > 0 && !src->mapped() && src->size() == rom.size());
+    std::vector<u8> got(rom.size()); src->read(0, got.data(), u32(got.size()));
+    CHECK(got == rom);
+    CHECK(src->page(0x4000)[0x321] == 0xFF);
+    CHECK(!exists(sub + "/.dsperate"));
+
+    cart::ZipOpen tight; tight.in_memory = true; tight.mem_available = cart::MEMORY_HEADROOM + rom.size() - 1;
+    auto src2 = cart::open_zip(path, tight, err);
+    CHECK(src2 && !tight.in_ram && tight.extracted && tight.cache_path == sub + "/.dsperate/m.nds" && src2->mapped());
+    got.assign(rom.size(), 0); src2->read(0, got.data(), u32(got.size()));
+    CHECK(got == rom);
+
+    // Stored entries are still mapped in place.
+    Zip zs; zs.add("s.nds", rom, 0); zs.finish();
+    const std::string spath = write_temp_zip(sub, "s.zip", zs);
+    cart::ZipOpen st; st.in_memory = true; st.mem_available = ~0ull >> 1;
+    auto src3 = cart::open_zip(spath, st, err);
+    CHECK(src3 && src3->mapped() && !st.in_ram && st.cache_path.empty());
+
+    std::atomic<bool> cancel{true};
+    cart::ZipOpen c; c.in_memory = true; c.mem_available = ~0ull >> 1; c.cancel = &cancel;
+    CHECK(!cart::open_zip(path, c, err) && err == "cancelled" && !c.in_ram);
+  }
   // An unwritable directory falls back to the configured one, then fails.
   {
     const std::string ro = dir + "/ro";
