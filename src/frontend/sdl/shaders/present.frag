@@ -6,14 +6,17 @@ layout(location = 0) in vec2 d;
 layout(location = 0) out vec4 dst;
 layout(std430, binding = 1) readonly buffer Src { uint src[]; };   // slot base + screen * 49152 + y * 256 + x, 0xAARRGGBB
 layout(std430, binding = 2) readonly buffer Over { uint over[]; };  // frontend overlay (OSD, menu), logical frame, pitch lw, 0xAARRGGBB
-layout(std430, binding = 3) readonly buffer Tab  { uint tab[]; };   // LCD grid seam bitmasks: per view, 32 words columns then 32 rows
+layout(std430, binding = 3) readonly buffer Tab  { uint tab[]; };   // LCD grid seam bitmasks: per view, GRID_WORDS words columns then GRID_WORDS rows
 layout(push_constant) uniform P { ivec4 rect; uvec4 a; uvec4 b; vec4 s; } pc;   // present.vert's
 
 // LCD grid: dims the first panel pixel/row of each source pixel/line to
 // f/256. Columns/rows depend only on view size, so the CPU precomputes them
-// as bitmasks and this just tests two bits a pixel.
+// as bitmasks and this just tests two bits a pixel. GRID_WORDS is
+// GpuPresent::kGridWords (4096 pixels an axis); past it, no seam, rather
+// than a bit of the next axis' words.
+const uint GRID_WORDS = 128u;
 bool grid_seam(uint v, int o, int axis) {
-  return ((tab[v * 64u + uint(axis * 32 + (o >> 5))] >> uint(o & 31)) & 1u) != 0u;
+  return uint(o) < GRID_WORDS * 32u && ((tab[(v * 2u + uint(axis)) * GRID_WORDS + uint(o >> 5)] >> uint(o & 31)) & 1u) != 0u;
 }
 
 vec3 unpack(uint s) { return vec3(float((s >> 16) & 255u), float((s >> 8) & 255u), float(s & 255u)); }

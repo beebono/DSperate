@@ -130,19 +130,20 @@ template <typename Px> u32 m_seam(Px px, int x, int y, int w, int h, bool lin) {
 }
 
 // gpu_present.cpp's LCD grid seam table (kern::scale_row_grid's placement).
-void seams(const Case& c, u32 t[128]) {
-  std::memset(t, 0, sizeof(u32) * 128);
+constexpr u32 kGW = GpuPresent::kGridWords;
+void seams(const Case& c, u32 t[GpuPresent::kGridTabWords]) {
+  std::memset(t, 0, sizeof(u32) * GpuPresent::kGridTabWords);
   if (c.grid >= 256) return;
   for (int v = 0; v < std::min(c.nviews, 2); ++v) {
     if (!c.v[v].grid) continue;
     const int dim[2] = {c.v[v].rect.w, c.v[v].rect.h}, srcn[2] = {SW, SH};
     for (int axis = 0; axis < 2; ++axis) {
       const u32 n = static_cast<u32>(std::max(0, dim[axis])), sn = static_cast<u32>(srcn[axis]);
-      if (n == 0 || n > 1024) continue;
+      if (n == 0 || n > GpuPresent::kGridAxisPx) continue;
       const u32 min_run = std::max<u32>(2, (n + sn - 1) / sn), pitch = c.grid == 0 && n == 2 * sn ? 2 : 1;
       for (u32 s = 0; s < sn; ++s) {
         const u32 x0 = (s * n + sn - 1) / sn, x1 = ((s + 1) * n + sn - 1) / sn;
-        if (x1 - x0 >= min_run && s % pitch == 0 && x0 < n) t[v * 64 + axis * 32 + (x0 >> 5)] |= 1u << (x0 & 31);
+        if (x1 - x0 >= min_run && s % pitch == 0 && x0 < n) t[(v * 2 + axis) * kGW + (x0 >> 5)] |= 1u << (x0 & 31);
       }
     }
   }
@@ -150,8 +151,8 @@ void seams(const Case& c, u32 t[128]) {
 
 // present.comp, per panel pixel, in float as the shader did it.
 std::vector<u32> model(const Case& c, int pw, int ph, const u32* const fb[2], const std::vector<u32>& over, const ds::gpu::kern::ColourLut* lut) {
-  u32 tab[128]; seams(c, tab);
-  auto seam = [&](int v, int d, int axis) { return d >= 0 && d < 1024 && ((tab[v * 64 + axis * 32 + (d >> 5)] >> (d & 31)) & 1u) != 0; };
+  u32 tab[GpuPresent::kGridTabWords]; seams(c, tab);
+  auto seam = [&](int v, int d, int axis) { return d >= 0 && d < static_cast<int>(GpuPresent::kGridAxisPx) && ((tab[(v * 2 + axis) * kGW + (d >> 5)] >> (d & 31)) & 1u) != 0; };
   std::vector<u32> out(static_cast<size_t>(pw) * ph);
   for (int py = 0; py < ph; ++py)
     for (int px = 0; px < pw; ++px) {
@@ -217,6 +218,10 @@ int main() {
   { Case c{"one hidden view", 0, 1024, 768, {two[0], two[1]}, 2}; c.v[0].shown = false; cases.push_back(c); }
   { Case c{"LCD grid, 3x + 2x", 0, 1024, 768, {{0, {0, 0, 768, 576}, true, false, true}, {1, {768, 576, 256, 192}, true, false, true}}, 2}; c.grid = 128;
     c.v[1].rect = {600, 300, 512 - 88, 384 - 66}; cases.push_back(c); }
+  // Views past 1024 panel pixels (issue #52): 6x on a 1600x1440 panel turned 270, as the GKD 350H Ultra
+  // lays it out, and 5x (1280x960) on 1920x1080 with a 1x inset. The seams must reach the far edges.
+  { Case c{"LCD grid 6x, rot 270", 270, 1600, 1440, {{0, {32, 144, 1536, 1152}, true, false, true}, {1, {0, 0, 256, 192}, false, false, true}}, 2}; c.grid = 128; cases.push_back(c); }
+  { Case c{"LCD grid 5x + 1x", 0, 1920, 1080, {{0, {320, 60, 1280, 960}, true, false, true}, {1, {1664, 888, 256, 192}, true, false, true}}, 2}; c.grid = 0; cases.push_back(c); }
   { Case c{"LCD grid black, 2x", 90, 1024, 768, {{0, {0, 0, 512, 384}, true, false, true}, two[1]}, 2}; c.grid = 0; cases.push_back(c); }
   { Case c{"fading PiP inset", 0, 1024, 768, {{0, {0, 0, 1024, 768}, true, false, false}, {1, {700, 500, 256, 192}, true, true, false}}, 2}; c.alpha = 100; cases.push_back(c); }
   { Case c{"fading inset, rot 270", 270, 1024, 768, {{0, {0, 0, 1024, 768}, true, false, false}, {1, {700, 500, 256, 192}, true, true, false}}, 2}; c.alpha = 200; cases.push_back(c); }

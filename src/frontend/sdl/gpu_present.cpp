@@ -491,7 +491,7 @@ std::unique_ptr<GpuPresent> GpuPresent::open(ScanoutOut& out, std::string* why) 
 
   d.src = d.dev->alloc(sizeof(u32) * (kSlotWords * kSlots + kLutWords), Access::CpuWrite);
   if (!d.src) return fail("source buffer allocation failed");
-  for (int s = 0; s < kSlots; ++s) { d.tab[s] = d.dev->alloc(sizeof(u32) * 128, Access::CpuWrite); if (!d.tab[s]) return fail("grid table allocation failed"); std::memset(d.tab[s].ptr, 0, sizeof(u32) * 128); }
+  for (int s = 0; s < kSlots; ++s) { d.tab[s] = d.dev->alloc(sizeof(u32) * kGridTabWords, Access::CpuWrite); if (!d.tab[s]) return fail("grid table allocation failed"); std::memset(d.tab[s].ptr, 0, sizeof(u32) * kGridTabWords); }
   {
     // The filters' image: 256x192, a layer per screen per slot, B8G8R8A8 as the
     // frame's 0xAARRGGBB words lie in memory, with an sRGB view beside the UNORM one.
@@ -721,24 +721,25 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
 
   // LCD grid seam columns/rows per view, matching kern::scale_row_grid and
   // Gpu::emit_scaled: first panel pixel of a source run, for runs at least
-  // ceil(scale) wide. Each axis decides independently.
+  // ceil(scale) wide. Each axis decides independently. It was 1024 bits an
+  // axis, which dropped the grid from 6x views (1536x1152) on 1600x1440 panels.
   if (grid < 256) {
     u32* t = static_cast<u32*>(d.tab[slot].ptr);
-    std::memset(t, 0, sizeof(u32) * 128);
+    std::memset(t, 0, sizeof(u32) * kGridTabWords);
     for (int v = 0; v < std::min(nviews, 2); ++v) {
       if (!views[v].grid) continue;
       const int dim[2] = {views[v].rect.w, views[v].rect.h}, srcn[2] = {256, 192};
       for (int axis = 0; axis < 2; ++axis) {
         const u32 n = static_cast<u32>(std::max(0, dim[axis])), sn = static_cast<u32>(srcn[axis]);
-        if (n == 0 || n > 1024) continue;
+        if (n == 0 || n > kGridAxisPx) continue;
         const u32 min_run = std::max<u32>(2, (n + sn - 1) / sn), pitch = grid == 0 && n == 2 * sn ? 2 : 1;
         for (u32 s = 0; s < sn; ++s) {
           const u32 x0 = (s * n + sn - 1) / sn, x1 = ((s + 1) * n + sn - 1) / sn;
-          if (x1 - x0 >= min_run && s % pitch == 0 && x0 < n) t[v * 64 + axis * 32 + (x0 >> 5)] |= 1u << (x0 & 31);
+          if (x1 - x0 >= min_run && s % pitch == 0 && x0 < n) t[(v * 2 + axis) * kGridWords + (x0 >> 5)] |= 1u << (x0 & 31);
         }
       }
     }
-    d.dev->flush(d.tab[slot], 0, sizeof(u32) * 128);
+    d.dev->flush(d.tab[slot], 0, sizeof(u32) * kGridTabWords);
   }
   const bool has_over = drawn.w > 0 && drawn.h > 0 && d.over[slot] && d.over_lw == lw && d.over_lh == lh;
   if (has_over) {

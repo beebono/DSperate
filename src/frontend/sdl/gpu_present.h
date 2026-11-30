@@ -49,6 +49,12 @@ public:
   // `merge`: the 3D merge for one screen (video/presenter.h), or null. A
   // view that filters takes the merged picture through its filter. Its screen is colour-corrected in the shader, after the merge, and not as it is uploaded.
   enum Filter : u32 { kNearest = 0, kBilinear = 1, kSeamBlend = 2, kSeamLinear = 3 };
+  // The LCD grid's seam table: a bit per panel column / row of each view, so
+  // an axis up to kGridAxisPx long (the CPU scaler's SCALED_ROW_MAX) has its
+  // seams; a longer one has none. present.frag's GRID_WORDS must match.
+  static constexpr u32 kGridWords = 128;                    // per view per axis
+  static constexpr u32 kGridAxisPx = kGridWords * 32;      // 4096
+  static constexpr u32 kGridTabWords = 2 * 2 * kGridWords; // 2 views x columns, rows
   bool present(ScanoutOut& out, const u32* const fb[2], const View* views, int nviews, int rot, int lw, int lh, u8 inset_alpha,
                SDL_Rect drawn = SDL_Rect{0, 0, 0, 0}, u32 grid = 256,
                const gpu::kern::ColourLut* colour = nullptr, u32 filter = kNearest, const Merge3D* merge = nullptr);
