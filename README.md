@@ -112,7 +112,8 @@ hardware. No DraStic code is in this tree. See [docs/techniques](docs/techniques
   be melonDS: `--lan-host`, `--lan-join`, or `--netplay` to join whoever is on
   the LAN or host otherwise. Multiplayer and Download Play work, across devices.
 - **Internet** through the emulated access point over a user-mode TCP/IP stack
-  (vendored libslirp; no privileges). Wiimmfi connects.
+  (vendored libslirp; no privileges). Wiimmfi connects, and WiiLink
+  (`--dns wiilink`, or DNS in the menu) is there as a second revival.
 - **NETWORK FEATURES** in the pause menu turns a session on or off mid-run. While
   one is live, the speed knobs, fast forward, frameskip and save states are off,
   so both consoles stay on the same clock.

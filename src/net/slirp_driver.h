@@ -52,6 +52,15 @@ public:
 
   static constexpr u32 kVirtualDns = 0x0A000203;   // 10.0.2.3, host order
 
+  // Public resolvers that answer Nintendo's WFC hostnames with a revival's
+  // own servers. DS games need no patch for either; only the DNS changes.
+  static constexpr u32 kWiimmfiDns = 0xB23E2BD4;   // 178.62.43.212
+  static constexpr u32 kWiiLinkDns = 0x05A1380B;   // 5.161.56.11
+
+  // A wifi.dns / --dns value: "wiimmfi", "wiilink", "host" or a dotted IPv4
+  // address. False (outputs untouched) if it is none of these.
+  static bool parse_dns(const std::string& where, Dns& dns, u32& dns_addr);
+
   // Rewrites DNS destination (outbound) / source (inbound) of one Ethernet
   // frame in place; true if it matched (IPv4 UDP port 53, from `from`) and rewrote.
   static bool rewrite_dns_dst(u8* frame, int len, u32 from, u32 to);

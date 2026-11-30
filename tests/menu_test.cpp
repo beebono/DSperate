@@ -1211,14 +1211,16 @@ void test_network_features_row() {
   for (int i = 0; i < ds::sdl::settings_count(t); ++i)
     if (!std::strcmp(t[i].key, "wifi.dns")) dns = &t[i];
   CHECK(dns != nullptr);
-  CHECK(dns->type == ds::sdl::Setting::Type::Pick && dns->nchoices == 2);
+  CHECK(dns->type == ds::sdl::Setting::Type::Pick && dns->nchoices == 3);
   CHECK(dns->depends == ds::sdl::Dep::NetInternet);
   CHECK(dns->flags & ds::sdl::FlagRestart);
   // Wiimmfi by default: Nintendo's own servers are gone, so the host's
   // resolver -- what a real DS used -- reaches nothing.
   CHECK(ds::sdl::default_value(*dns) == "wiimmfi");
-  CHECK(ds::sdl::step_value(*dns, "wiimmfi", +1, h) == "host");
+  CHECK(ds::sdl::step_value(*dns, "wiimmfi", +1, h) == "wiilink");
+  CHECK(ds::sdl::step_value(*dns, "wiilink", +1, h) == "host");
   CHECK(ds::sdl::step_value(*dns, "host", +1, h) == "wiimmfi");
+  CHECK(ds::sdl::display_value(*dns, "wiilink") == "WIILINK");
   CHECK(ds::sdl::display_value(*dns, "wiimmfi") == "WIIMMFI");
   // The DNS row is not one of the rows a session greys out: it is a setting
   // for the session, not one the session forbids.

@@ -163,6 +163,17 @@ struct SlirpCallbacks {
   }
 };
 
+bool SlirpDriver::parse_dns(const std::string& where, Dns& dns, u32& dns_addr) {
+  if (where == "host") { dns = Dns::Host; dns_addr = 0; return true; }
+  if (where == "wiimmfi") { dns = Dns::Custom; dns_addr = kWiimmfiDns; return true; }
+  if (where == "wiilink") { dns = Dns::Custom; dns_addr = kWiiLinkDns; return true; }
+  in_addr parsed{};
+  if (inet_pton(AF_INET, where.c_str(), &parsed) != 1 || parsed.s_addr == 0) return false;
+  dns = Dns::Custom;
+  dns_addr = ntohl(parsed.s_addr);
+  return true;
+}
+
 SlirpDriver::SlirpDriver() = default;
 
 SlirpDriver::~SlirpDriver() { stop(); }

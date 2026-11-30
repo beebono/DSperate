@@ -310,7 +310,7 @@ int main(int argc, char** argv) {
   const char* lan_join = nullptr;      // --lan-join ADDR: join the session at ADDR
   const char* lan_name = "DSperate";   // --lan-name NAME: our player name when joining
   bool netplay = false;                // --netplay: join a session heard on the LAN within 2.5 s, else host one
-  // --internet [WHERE]: DNS host, wiimmfi (default) or address; excludes local wireless.
+  // --internet [WHERE]: DNS host, wiimmfi (default), wiilink or address; excludes local wireless.
   bool internet = false;
   const char* dns_arg = nullptr;
   // --tap-after-sync F:x,y[:N[:R]]: as MP host, F frames after client sync,
@@ -876,13 +876,11 @@ int main(int argc, char** argv) {
   if (internet) {
     if (lan_host || lan_join || netplay) { std::fprintf(stderr, "net: --internet is not local wireless; pick one\n"); return 1; }
     auto dns = ds::net::SlirpDriver::Dns::Custom;
-    ds::u32 dns_addr = 0xB23E2BD4;   // 178.62.43.212, Wiimmfi's resolver
+    ds::u32 dns_addr = 0;
     const std::string where = dns_arg ? dns_arg : "wiimmfi";
-    if (where == "host") { dns = ds::net::SlirpDriver::Dns::Host; dns_addr = 0; }
-    else if (where != "wiimmfi") {
-      in_addr parsed{};
-      if (inet_pton(AF_INET, where.c_str(), &parsed) == 1) dns_addr = ntohl(parsed.s_addr);
-      else { std::fprintf(stderr, "--dns: \"%s\" is not host, wiimmfi or an address\n", where.c_str()); return 1; }
+    if (!ds::net::SlirpDriver::parse_dns(where, dns, dns_addr)) {
+      std::fprintf(stderr, "--dns: \"%s\" is not host, wiimmfi, wiilink or an address\n", where.c_str());
+      return 1;
     }
     slirp = std::make_unique<ds::net::SlirpDriver>();
     if (!slirp->start(dns, dns_addr)) { std::fprintf(stderr, "internet: %s\n", slirp->error().c_str()); return 1; }

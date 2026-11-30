@@ -338,6 +338,26 @@ void test_custom_dns_without_an_address_falls_back() {
   CHECK(d.ok());
 }
 
+// wifi.dns / --dns values: the two revivals by name, the host resolver, an
+// address, and nothing else.
+void test_parse_dns() {
+  SlirpDriver::Dns dns = SlirpDriver::Dns::Host;
+  u32 addr = 0;
+  CHECK(SlirpDriver::parse_dns("wiimmfi", dns, addr));
+  CHECK(dns == SlirpDriver::Dns::Custom && addr == 0xB23E2BD4);   // 178.62.43.212
+  CHECK(SlirpDriver::parse_dns("wiilink", dns, addr));
+  CHECK(dns == SlirpDriver::Dns::Custom && addr == 0x05A1380B);   // 5.161.56.11
+  CHECK(SlirpDriver::parse_dns("host", dns, addr));
+  CHECK(dns == SlirpDriver::Dns::Host && addr == 0);
+  CHECK(SlirpDriver::parse_dns("9.9.9.9", dns, addr));
+  CHECK(dns == SlirpDriver::Dns::Custom && addr == 0x09090909);
+  // A bad value leaves the caller's fallback where it was.
+  CHECK(!SlirpDriver::parse_dns("wiilnk", dns, addr));
+  CHECK(!SlirpDriver::parse_dns("0.0.0.0", dns, addr));
+  CHECK(!SlirpDriver::parse_dns("", dns, addr));
+  CHECK(dns == SlirpDriver::Dns::Custom && addr == 0x09090909);
+}
+
 } // namespace
 
 int main() {
@@ -350,6 +370,7 @@ int main() {
   test_dhcp_lease();
   test_stop_is_idempotent();
   test_custom_dns_without_an_address_falls_back();
+  test_parse_dns();
   std::printf("slirp_driver: ok\n");
   return 0;
 }

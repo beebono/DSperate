@@ -1446,9 +1446,9 @@ msgstr "本地无线通信或联网。自动：先尝试加入会话，否则创
 
 #: src/frontend/sdl/settings.cpp:158
 msgid ""
-"WHERE THE GAME LOOKS UP ITS SERVERS. NINTENDO'S ARE GONE; WIIMMFI REPLACES "
-"THEM"
-msgstr "游戏查询服务器的方式。任天堂的已关停，改用 Wiimmfi"
+"WHERE THE GAME LOOKS UP ITS SERVERS. NINTENDO'S ARE GONE; WIIMMFI OR WIILINK "
+"REPLACE THEM"
+msgstr "游戏查询服务器的方式。任天堂的已关停，改用 Wiimmfi 或 WiiLink"
 
 #: src/frontend/sdl/settings.cpp:163
 msgid "ANALOG PATCH"

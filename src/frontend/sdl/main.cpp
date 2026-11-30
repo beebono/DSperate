@@ -251,7 +251,8 @@ const char* kUsage =
     "  --internet      the game reaches the real network through the emulated access point, over a\n"
     "                  user-mode TCP/IP stack (no privileges, works on wlan0). Not with local wireless\n"
     "  --dns WHERE     where the game looks up its servers: wiimmfi (the default: Nintendo's own\n"
-    "                  servers were switched off in 2014), host (this machine's resolver), or an address\n"
+    "                  servers were switched off in 2014), wiilink (another revival, 5.161.56.11),\n"
+    "                  host (this machine's resolver), or an address\n"
     "  --load-state F  start from a save state instead of booting the game\n"
     "  --autosave-png F  with emu.autosave, write a PNG of both screens to F beside the auto state\n"
 #if DSPERATE_CHEEVOS
@@ -3679,21 +3680,14 @@ sdl_ready:
     net_live = false;
 
     if (mode == "internet") {
-      // Wiimmfi's resolver answers Nintendo's own hostnames with its own
-      // servers. wifi.dns takes any address, since this has moved before.
-      constexpr ds::u32 kWiimmfiDns = 0xB23E2BD4;   // 178.62.43.212
+      // Wiimmfi's and WiiLink's resolvers answer Nintendo's own hostnames
+      // with their own servers. wifi.dns also takes any address, since
+      // these have moved before.
       auto dns = ds::net::SlirpDriver::Dns::Custom;
-      ds::u32 dns_addr = kWiimmfiDns;
+      ds::u32 dns_addr = ds::net::SlirpDriver::kWiimmfiDns;
       const std::string where = dns_arg ? dns_arg : cfg.str("wifi.dns", "wiimmfi");
-      if (where == "host") { dns = ds::net::SlirpDriver::Dns::Host; dns_addr = 0; }
-      else if (where != "wiimmfi") {
-        in_addr parsed{};
-        if (inet_pton(AF_INET, where.c_str(), &parsed) == 1) {
-          dns_addr = ntohl(parsed.s_addr);
-        } else {
-          std::fprintf(stderr, "wifi.dns: \"%s\" is not host, wiimmfi or an address; using wiimmfi\n", where.c_str());
-        }
-      }
+      if (!ds::net::SlirpDriver::parse_dns(where, dns, dns_addr))
+        std::fprintf(stderr, "wifi.dns: \"%s\" is not host, wiimmfi, wiilink or an address; using wiimmfi\n", where.c_str());
       slirp = std::make_unique<ds::net::SlirpDriver>();
       if (!slirp->start(dns, dns_addr)) {
         std::fprintf(stderr, "internet: %s\n", slirp->error().c_str());

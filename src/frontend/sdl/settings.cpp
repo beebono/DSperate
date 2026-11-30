@@ -41,9 +41,10 @@ const Choice kMonth[]    = {{"1", N_("JANUARY")}, {"2", N_("FEBRUARY")}, {"3", N
 const Choice kNetMode[]  = {{"off", N_("OFF")}, {"auto", N_("AUTO")}, {"host", N_("HOST")}, {"guest", N_("GUEST")},
                             {"internet", N_("INTERNET")}};
 // A plain-address DNS form also exists in the config but has nowhere in a
-// pick row. WIIMMFI is default since Nintendo WFC is gone; HOST resolves to
-// nothing unless pointed at a private server.
-const Choice kWifiDns[]  = {{"wiimmfi", "WIIMMFI"}, {"host", NC_("wifi.dns", "HOST")}};
+// pick row. WIIMMFI is default since Nintendo WFC is gone; WIILINK is the
+// other revival that serves DS games unpatched; HOST resolves to nothing
+// unless pointed at a private server.
+const Choice kWifiDns[]  = {{"wiimmfi", "WIIMMFI"}, {"wiilink", "WIILINK"}, {"host", NC_("wifi.dns", "HOST")}};
 const Choice kLanguage[] = {{"0", N_("JAPANESE")}, {"1", N_("ENGLISH")}, {"2", N_("FRENCH")},
                             {"3", N_("GERMAN")}, {"4", N_("ITALIAN")}, {"5", N_("SPANISH")}};
 const Choice kCheck[]    = {{"false", "[ ]"}, {"true", "[X]"}};
@@ -163,8 +164,8 @@ const Setting kEmuSettings[] = {
          N_("THE SUNLIGHT A BOKTAI CARTRIDGE SEES: 0 DARK, 10 FULL SUN")),
   pick("net.mode", N_("NETWORK FEATURES"), kNetMode, 5, "off", FlagLive, Dep::Net,
        N_("LOCAL WIRELESS, OR INTERNET. AUTO JOINS A SESSION, ELSE HOSTS ONE")),
-  pick("wifi.dns", "DNS", kWifiDns, 2, "wiimmfi", FlagRestart, Dep::NetInternet,
-       N_("WHERE THE GAME LOOKS UP ITS SERVERS. NINTENDO'S ARE GONE; WIIMMFI REPLACES THEM")),
+  pick("wifi.dns", "DNS", kWifiDns, 3, "wiimmfi", FlagRestart, Dep::NetInternet,
+       N_("WHERE THE GAME LOOKS UP ITS SERVERS. NINTENDO'S ARE GONE; WIIMMFI OR WIILINK REPLACE THEM")),
   end(),
 };
 
