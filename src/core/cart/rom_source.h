@@ -16,6 +16,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/types.h"
@@ -59,6 +60,7 @@ public:
   // the 0xFF page. Pointer is valid for the life of the source.
   const u8* page(u32 addr) const {
     const u32 p = addr & mask_ & ~(PAGE - 1);
+    if (!touched_.empty()) touched_[p >> (PIECE_SHIFT + 6)] |= 1ull << ((p >> PIECE_SHIFT) & 63);
     if (!overlay_.empty()) {
       for (const Patch& o : overlay_) if (o.base == p) return o.bytes.data();
     }
@@ -79,6 +81,21 @@ public:
   u32 read_unpatched(u32 addr, u8* dst, u32 n) const;
   u32 read32(u32 addr) const { u8 b[4]; read(addr, b, 4); return static_cast<u32>(b[0]) | (b[1] << 8) | (b[2] << 16) | (static_cast<u32>(b[3]) << 24); }
 
+  // The read-ahead record (mapped sources only): which 64 KB pieces of the
+  // file the game has read, as "first last" hex lines of piece numbers,
+  // merged with `previous` (the last runs' record) while the union stays
+  // under `cap` bytes, else this run's alone. A first line "size <hex>"
+  // ties it to the file; a record of another size reads as empty.
+  // Empty when nothing was read or the source is not a mapped file.
+  static constexpr u32 PIECE_SHIFT = 16;
+  std::string read_record(const std::string& previous, u64 cap) const;
+  // The ranges of a record, in bytes from the start of the image, for an
+  // image of `size` bytes; empty for a record of another size.
+  static std::vector<std::pair<u64, u64>> record_ranges(const std::string& record, u32 size);
+  // The file a mapped source maps and where the image starts in it.
+  const std::string& file_path() const { return path_; }
+  u64 file_offset() const { return file_off_; }
+
 private:
   RomSource() = default;
   void finish();   // mask_, tail_ from data_/size_
@@ -97,6 +114,8 @@ private:
   std::vector<u8> tail_;
   std::vector<Patch> overlay_;
   void* map_ = nullptr; size_t map_len_ = 0;
+  std::string path_; u64 file_off_ = 0;
+  mutable std::vector<u64> touched_;   // a bit per 64 KB piece of the padded image, mapped sources only
 };
 
 } // namespace ds::cart

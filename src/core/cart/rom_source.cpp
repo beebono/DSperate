@@ -2,6 +2,7 @@
 // DSperate - Nintendo DS emulator. Copyright (C) 2026 DSperate contributors.
 #include "core/cart/rom_source.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -125,7 +126,58 @@ std::unique_ptr<RomSource> RomSource::map_file(const std::string& path, u64 offs
   s->data_ = static_cast<const u8*>(m) + (offset - base);
   s->size_ = static_cast<u32>(size);
   s->finish();
+  s->path_ = path; s->file_off_ = offset;
+  s->touched_.assign(std::max<size_t>(1, (static_cast<size_t>(s->mask_) + 1) >> (PIECE_SHIFT + 6)), 0);
   return s;
+}
+
+std::vector<std::pair<u64, u64>> RomSource::record_ranges(const std::string& record, u32 size) {
+  std::vector<std::pair<u64, u64>> out;
+  size_t pos = 0;
+  bool sized = false;
+  while (pos < record.size()) {
+    size_t end = record.find('\n', pos);
+    if (end == std::string::npos) end = record.size();
+    const std::string line = record.substr(pos, end - pos);
+    pos = end + 1;
+    unsigned long long a = 0, b = 0;
+    if (!sized) {
+      if (std::sscanf(line.c_str(), "size %llx", &a) != 1 || a != size) return {};
+      sized = true;
+      continue;
+    }
+    if (std::sscanf(line.c_str(), "%llx %llx", &a, &b) != 2 || a > b) continue;
+    const u64 first = a << PIECE_SHIFT, last = std::min<u64>((b + 1) << PIECE_SHIFT, size);
+    if (first < last) out.emplace_back(first, last);
+  }
+  return out;
+}
+
+std::string RomSource::read_record(const std::string& previous, u64 cap) const {
+  if (touched_.empty()) return {};
+  std::vector<u64> own = touched_, both = touched_;
+  u64 n_own = 0;
+  for (u64 w : own) n_own += static_cast<u64>(__builtin_popcountll(w));
+  if (n_own == 0) return previous;
+  for (const auto& r : record_ranges(previous, size_))
+    for (u64 q = r.first >> PIECE_SHIFT; q <= (r.second - 1) >> PIECE_SHIFT && (q >> 6) < both.size(); ++q) both[q >> 6] |= 1ull << (q & 63);
+  u64 n_both = 0;
+  for (u64 w : both) n_both += static_cast<u64>(__builtin_popcountll(w));
+  const std::vector<u64>& use = (n_both << PIECE_SHIFT) <= cap ? both : own;
+  char line[48];
+  std::snprintf(line, sizeof line, "size %x\n", size_);
+  std::string out = line;
+  const u64 pieces = static_cast<u64>(use.size()) * 64;
+  auto bit = [&](u64 q) { return (use[q >> 6] >> (q & 63)) & 1; };
+  for (u64 q = 0; q < pieces;) {
+    if (!bit(q)) { ++q; continue; }
+    u64 e = q;
+    while (e + 1 < pieces && bit(e + 1)) ++e;
+    std::snprintf(line, sizeof line, "%llx %llx\n", static_cast<unsigned long long>(q), static_cast<unsigned long long>(e));
+    out += line;
+    q = e + 1;
+  }
+  return out;
 }
 
 u8* RomSource::patch(u32 addr) {

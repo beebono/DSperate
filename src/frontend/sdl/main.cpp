@@ -55,6 +55,7 @@ using ds::i18n::tr;
 using ds::i18n::trf;
 #include "menu.h"
 #include "cpu_gov.h"
+#include "rom_ahead.h"
 #include "pacer.h"
 #include "present_thread.h"
 #include "rt_budget.h"
@@ -2070,6 +2071,7 @@ sdl_ready:
   // $XDG_CACHE_HOME/dsperate or ~/.cache/dsperate (never /tmp, RAM on a
   // handheld). The zip cache's sweep only touches unpacked games, so it
   // stays until --clear-cache.
+  std::string cache_dir;   // also holds the ROM read-ahead records (rom_reads/)
   {
     std::string dir = cfg.str("paths.cache", "");
     if (dir.empty()) {
@@ -2082,6 +2084,7 @@ sdl_ready:
       const std::string file = dir + "/vk_pipelines.bin";
       if (clear_cache && std::remove(file.c_str()) == 0) std::fprintf(stderr, "cache: cleared the Vulkan pipeline cache\n");
       ds::gpu::vk::Device::set_pipeline_cache_file(file);
+      cache_dir = dir;
     }
   }
   if (!open_displays(vs, display, display2)) { SDL_Quit(); return 1; }
@@ -2285,7 +2288,29 @@ sdl_ready:
   // Loads a ROM with an "unpacking" notice if it takes more than a moment.
   // Load runs on a worker; this thread pumps events (B/quit cancels) and
   // redraws the notice. Dots advance only on extraction progress.
+  // ROM read-ahead (rom_ahead.h): the record of the game in the slot is written when it
+  // leaves and at exit; cart.read_ahead = false (or DS_ROM_AHEAD=0) keeps recording but
+  // reads nothing ahead, as does a preloaded ROM, which has it all already.
+  constexpr ds::u64 kRomAheadCap = 96ull << 20;
+  ds::sdl::RomReadAhead rom_ahead;
+  std::string rom_ahead_file;
+  auto save_rom_record = [&] {
+    if (nds.cart && !rom_ahead_file.empty()) ds::sdl::RomReadAhead::save(nds.cart->source(), rom_ahead_file, kRomAheadCap);
+  };
+  auto start_rom_ahead = [&](const std::string& path) {
+    rom_ahead_file.clear();
+    if (cache_dir.empty() || !nds.cart || nds.cart->source().file_path().empty()) return;
+    const std::string dir = cache_dir + "/rom_reads";
+    ::mkdir(dir.c_str(), 0755);
+    rom_ahead_file = dir + "/" + rom_stem(base_name(path)) + ".txt";
+    const char* e = std::getenv("DS_ROM_AHEAD");
+    if (e ? e[0] == '0' : !cfg.flag("cart.read_ahead", true)) return;
+    if (ds::cart::RomSource::preload() == ds::cart::RomSource::Preload::On) return;
+    rom_ahead.start(nds.cart->source(), ds::sdl::RomReadAhead::load(rom_ahead_file), kRomAheadCap);
+  };
   auto load_rom_notice = [&](const std::string& path) -> bool {
+    save_rom_record();
+    rom_ahead.stop();
     const ds::sdl::OffRealtime off_rt;   // the worker inherits it
     std::atomic<bool> cancel{false}, done{false};
     std::atomic<u64> progress{0};
@@ -2325,6 +2350,7 @@ sdl_ready:
     nds.rom_cancel = nullptr; nds.rom_progress = nullptr; nds.rom_progress_user = nullptr;
     rom_cancelled = !ok && cancel;
     if (rom_cancelled) VLOG("unpacking cancelled\n");
+    if (ok) start_rom_ahead(path);
     return ok;
   };
   // A game that cannot start says why on the panel, not only in the log, and
@@ -5197,6 +5223,8 @@ sdl_ready:
 
   apply_cheat_changes();
   flush_save();
+  rom_ahead.stop();
+  save_rom_record();
   autosave_now();
   discard_session_cache();
   // Not after a DSiWare session: nothing a DSi title wrote belongs beside the DS firmware.
