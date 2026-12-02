@@ -1000,7 +1000,12 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
     if ((one && !d.fetch) || (keep && !d.fold)) { *out = VK_NULL_HANDLE; return true; }
     const bool shadow_one = d.raw && kind == P_SHADOW;   // the shadow blended by the shader (Impl::raw)
     st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = kind == P_OPAQUE_EARLY ? d.mod_frag_early : kind == P_TRANS_OPQ ? d.mod_frag_opq : (one || shadow_one) ? d.mod_frag_fetch : trans_pass ? d.mod_frag_trans : d.mod_frag; st[1].pName = "main";
-    st[1].pSpecializationInfo = (shadow_one || keep) ? &d.shadow_si[(toon ? 2 : 0) + (nm ? 1 : 0)] : &d.draw_si[(toon ? 2 : 0) + (nm ? 1 : 0)];
+    // The set's constants and constant_id 8, ds_wdepth: the pipeline's depth mode (lean.frag's id word).
+    const VkSpecializationInfo& base_si = (shadow_one || keep) ? d.shadow_si[(toon ? 2 : 0) + (nm ? 1 : 0)] : d.draw_si[(toon ? 2 : 0) + (nm ? 1 : 0)];
+    VkBool32 sc7[7]; std::memcpy(sc7, base_si.pData, 6 * sizeof(VkBool32)); sc7[6] = wbuf ? VK_TRUE : VK_FALSE;
+    VkSpecializationMapEntry me7[7]; std::memcpy(me7, d.draw_me, sizeof d.draw_me); me7[6] = {8, 6 * sizeof(VkBool32), sizeof(VkBool32)};
+    const VkSpecializationInfo si7{7, me7, sizeof sc7, sc7};
+    st[1].pSpecializationInfo = &si7;
     const bool stencil_only = kind == P_MASK_CLEAR || kind == P_SHADOW_PREP;
     VkPipelineVertexInputStateCreateInfo vin{}; vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     VkPipelineInputAssemblyStateCreateInfo ia{}; ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO; ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;

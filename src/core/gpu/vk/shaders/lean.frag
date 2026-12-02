@@ -24,7 +24,9 @@ layout(location = 4) in float v_zp;
 // per pixel, and unpacking the record's fields was 6% of a 4x frame.
 layout(location = 6) flat in ivec4 v_pb;   // the texcoord range: s and t min, s and t max
 layout(location = 8) flat in ivec4 v_tex;  // arena offset, width, blend mode | alpha << 2 | fog bit << 7 | textured << 8, the edge-marking word's low bits
+#ifndef DS_EARLY
 layout(location = 9) noperspective in vec3 v_edge;   // under 1 within a DS pixel of a side that is the polygon's outline (lean.vert)
+#endif
 layout(location = 7) flat in ivec4 v_wrap; // the texture wrap: the mask of s and t, the mirror's fold (lean.vert)
 #define DS_WRAP_VARY v_wrap
 layout(location = 0) out vec4 o_col;
@@ -55,6 +57,10 @@ layout(constant_id = 6) const bool ds_mark = true;
 // its channels + 192, so the resolved mean tells how many of a pixel's samples were drawn (lean_msdec.frag).
 // The blend unit's sum of two such bytes, weights adding to one, is one again.
 layout(constant_id = 7) const bool ds_msr = false;
+// The frame's depth mode, of the pipeline (W-buffered: true): the id word's depth then reads the one varying of
+// that mode, and the other is never interpolated. Read by the frame's flag, both were: with the edge varying
+// below, 0.8-0.9 ms of the G52's 4x frame in Spirit Tracks and Phantom Hourglass.
+layout(constant_id = 8) const bool ds_wdepth = false;
 #include "ds_shade.glsl"
 
 
@@ -143,10 +149,17 @@ void main() {
   // its DS depth less a bit, where a frame marks edges. A translucent polygon that writes depth keeps the depth
   // bytes alone (the pipeline's write mask).
   if (ds_mark && (pc.f.flags2 & DS_FF2_EDGEMARK) != 0u) {
-    highp float dz = (pc.f.flags & DS_FF_WBUFFER) != 0u ? v_zp : v_z;
+    highp float dz = ds_wdepth ? v_zp : v_z;
     // A pixel of the polygon's edge: within a DS pixel of its outline, along x or along y (the DS's edge runs).
     // Every pixel was one before, and a texture that cuts texels out was outlined texel by texel (Solatorobo's clouds).
     uint dq = uint(clamp(dz, 0.0, 16777215.0)) >> 1;
-    o_id = uvec4((uint(v_tex.w) & 0x7Fu) | (any(lessThan(v_edge, vec3(1.0))) ? 0x80u : 0u), dq & 255u, (dq >> 8) & 255u, dq >> 16);
+    // (DS_EARLY draws the polygons without a cut-out texture alone, whose every pixel may be marked: lean.vert
+    // gives them v_edge 0 throughout, and this build takes the bit as set without the varying.)
+#ifdef DS_EARLY
+    const uint edge_bit = 0x80u;
+#else
+    uint edge_bit = any(lessThan(v_edge, vec3(1.0))) ? 0x80u : 0u;
+#endif
+    o_id = uvec4((uint(v_tex.w) & 0x7Fu) | edge_bit, dq & 255u, (dq >> 8) & 255u, dq >> 16);
   } else o_id = uvec4(0u);
 }
