@@ -327,7 +327,11 @@ void Spu::ev_mix(NDS& nds, u32) {
   Spu& s = nds.spu;
   s.run_to(nds.sched.event_time());
   // Capture writes ARM7 RAM, so the batch drops to one sample while one runs.
-  const u32 n = ((s.cap_[0].cnt | s.cap_[1].cnt) & 0x80) ? 1 : s.batch_;
+  // DS_SPU_CAP_BATCH=1 (probe): keep the batch while a capture runs; its RAM writes land up to a batch late.
+  static const bool cap_batch = std::getenv("DS_SPU_CAP_BATCH") && std::atoi(std::getenv("DS_SPU_CAP_BATCH")) != 0;
+  static const bool lazy = std::getenv("DS_SPU_CAP_BATCH") && std::atoi(std::getenv("DS_SPU_CAP_BATCH")) == 2;
+  s.cap_lazy_on_ = lazy;
+  const u32 n = (!cap_batch && ((s.cap_[0].cnt | s.cap_[1].cnt) & 0x80)) ? 1 : s.batch_;
   nds.sched.schedule(EventId::Spu, s.mix_at_ + (n - 1) * s.mix_period_, ev_mix);
 }
 

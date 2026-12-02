@@ -85,6 +85,7 @@ void Io::update_irq(Cpu cpu) {
 void Io::request_irq2(u32 bit) { dsi.if2 |= 1u << bit; update_irq(Cpu::ARM7); }
 
 void Io::request_irq(Cpu cpu, u32 bit) {
+  if (nds_.spu.cap_lazy()) nds_.spu.catch_up();
   CpuIo& c = cpu_io[ci(cpu)];
   // A level source (GX FIFO) re-requests every poll; skip the redundant
   // recompute when the bit's already set and the CPU is running.
