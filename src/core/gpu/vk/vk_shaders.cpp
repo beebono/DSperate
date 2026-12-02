@@ -36,6 +36,8 @@ DS_INCBIN(ds_vk_lean_down, "lean_down_frag.spv");
 DS_INCBIN(ds_vk_lean_msdec, "lean_msdec_frag.spv");
 DS_INCBIN(ds_vk_lean_crack, "lean_crack_frag.spv");
 DS_INCBIN(ds_vk_lean_mark, "lean_mark_frag.spv");
+DS_INCBIN(ds_vk_lean_blk, "lean_blk_frag.spv");
+DS_INCBIN(ds_vk_lean_mark_tile, "lean_mark_tile_vert.spv");
 
 namespace ds::gpu::vk {
 
@@ -72,6 +74,8 @@ Spirv shader_lean_frag_fetch(bool ds_blend) {
 }
 Spirv shader_lean_resolve_1x() { return pick("lean_resolve_1x_frag.spv", ds_vk_lean_resolve_1x_data, ds_vk_lean_resolve_1x_end); }
 Spirv shader_lean_mark() { return pick("lean_mark_frag.spv", ds_vk_lean_mark_data, ds_vk_lean_mark_end); }
+Spirv shader_lean_blk() { return pick("lean_blk_frag.spv", ds_vk_lean_blk_data, ds_vk_lean_blk_end); }
+Spirv shader_lean_mark_tile() { return pick("lean_mark_tile_vert.spv", ds_vk_lean_mark_tile_data, ds_vk_lean_mark_tile_end); }
 Spirv shader_lean_down() { return pick("lean_down_frag.spv", ds_vk_lean_down_data, ds_vk_lean_down_end); }
 Spirv shader_lean_msdec() { return pick("lean_msdec_frag.spv", ds_vk_lean_msdec_data, ds_vk_lean_msdec_end); }
 Spirv shader_lean_crack() { return pick("lean_crack_frag.spv", ds_vk_lean_crack_data, ds_vk_lean_crack_end); }
