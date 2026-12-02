@@ -1073,8 +1073,13 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
     if (one || shadow_one) cbs.flags = VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT;
     const VkDynamicState dyn[3] = {VK_DYNAMIC_STATE_STENCIL_REFERENCE, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_VIEWPORT};   // the scissor: the frame's area but for Impl::sc's polygons; the viewport: the frame's (Impl::flat1x)
     VkPipelineDynamicStateCreateInfo dys{}; dys.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO; dys.dynamicStateCount = 3; dys.pDynamicStates = dyn;
-    VkGraphicsPipelineCreateInfo gpi{}; gpi.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO; gpi.stageCount = stencil_only ? 1 : 2; gpi.pStages = st;
-    if (stencil_only && d.null_frag) { st[1].module = d.mod_null; st[1].pSpecializationInfo = nullptr; gpi.stageCount = 2; }
+    // A shadow mask polygon changes the stencil alone, where its depth test fails: the DS neither shades it nor
+    // tests its alpha, and with a fragment stage that might discard, the whole stage ran on every one of its
+    // pixels to write nothing (2 ms of a 4x frame under Spirit Tracks' train). DS_LEAN_MASK_FRAG=1: as before.
+    static const bool mask_frag = std::getenv("DS_LEAN_MASK_FRAG") != nullptr;
+    const bool no_frag = stencil_only || (kind == P_MASK && !mask_frag);
+    VkGraphicsPipelineCreateInfo gpi{}; gpi.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO; gpi.stageCount = no_frag ? 1 : 2; gpi.pStages = st;
+    if (no_frag && d.null_frag) { st[1].module = d.mod_null; st[1].pSpecializationInfo = nullptr; gpi.stageCount = 2; }
     gpi.pVertexInputState = &vin; gpi.pInputAssemblyState = &ia; gpi.pViewportState = &vps; gpi.pRasterizationState = &rs; gpi.pMultisampleState = &ms;
     gpi.pDepthStencilState = &dss; gpi.pColorBlendState = &cbs; gpi.pDynamicState = &dys; gpi.layout = d.layout; gpi.renderPass = nm ? d.rp_nm : d.rp; gpi.subpass = 0;
     return a.vkCreateGraphicsPipelines(vk->dev, vk->pcache, 1, &gpi, nullptr, out) == VK_SUCCESS;
@@ -1491,6 +1496,7 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   // The tail, in list order: runs of polygons that take the same passes.
   u32 i = first_ordered;
   bool prev_mask = false, any_mask = false;
+  s32 mask_bb[4] = {INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN};   // the bounds (28.4) of the mask polygons drawn since the last clear
   while (i < npoly) {
     const GpuPoly& p = gp[i];
     const u32 mode = (p.attr >> 4) & 3, id = (p.attr >> 24) & 0x3F, c = code[id];
@@ -1514,7 +1520,25 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
     if (mask) {
       // A mask polygon after a non-mask one starts a new set: the DS clears the mask stencil (per line; here for the frame).
       static const bool no_clear = std::getenv("DS_LEAN_NOMASKCLEAR") != nullptr;   // debug
-      if (any_mask && !prev_mask && !no_clear) { use(pipes[P_MASK_CLEAR]); a.vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0); occ(7, [&] { a.vkCmdDraw(cb, 3, 1, 0, 0); }); ++draws; }
+      // The bit can be set only where a mask polygon was drawn since the last clear: the clear covers their bounds
+      // (a pixel wider each way), not the frame. DS_LEAN_MASK_CLEAR_ALL=1: the frame.
+      static const bool clear_all = std::getenv("DS_LEAN_MASK_CLEAR_ALL") != nullptr;
+      if (any_mask && !prev_mask && !no_clear) {
+        VkRect2D rc = whole;
+        if (!clear_all) {
+          const s32 x0 = std::clamp((mask_bb[0] >> 4) - 1, 0, 256), y0 = std::clamp((mask_bb[1] >> 4) - 1, 0, 192), x1 = std::clamp((mask_bb[2] >> 4) + 2, 0, 256), y1 = std::clamp((mask_bb[3] >> 4) + 2, 0, 192);
+          rc = VkRect2D{{static_cast<s32>(x0 * FS), static_cast<s32>(y0 * FS)}, {static_cast<u32>(std::max(0, x1 - x0)) * FS, static_cast<u32>(std::max(0, y1 - y0)) * FS}};
+        }
+        if (rc.extent.width && rc.extent.height) {
+          use(pipes[P_MASK_CLEAR]); a.vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
+          a.vkCmdSetScissor(cb, 0, 1, &rc); occ(7, [&] { a.vkCmdDraw(cb, 3, 1, 0, 0); }); a.vkCmdSetScissor(cb, 0, 1, &whole); ++draws;
+        }
+        mask_bb[0] = mask_bb[1] = INT32_MAX; mask_bb[2] = mask_bb[3] = INT32_MIN;
+      }
+      for (u32 k = i; k < j; ++k) for (u32 v = 0; v < gp[k].nverts; ++v) {
+        const GpuVert& q = gv[gp[k].first_vert + v];
+        mask_bb[0] = std::min(mask_bb[0], q.fx); mask_bb[1] = std::min(mask_bb[1], q.fy); mask_bb[2] = std::max(mask_bb[2], q.fx); mask_bb[3] = std::max(mask_bb[3], q.fy);
+      }
       any_mask = true;
       use(pipes[P_MASK]); a.vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, S_MASK); draw(7, i, n);
     } else if (shadow) {
