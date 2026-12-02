@@ -194,7 +194,9 @@ private:
   u8  inflight_cmd_ = 0xFF;
   struct Sink;                    // GXFIFO sink; defined in the .cpp
   friend struct Sink;
-  void log_commit(u8 cmd) { cmd_log_[cmd_n_++] = cmd; par_n_ += inflight_n_; inflight_n_ = 0; inflight_cmd_ = 0xFF; }
+  bool tl_first_ = true;          // DS_GPU_TIMELINE probe: the next command is the first after a swap
+  void tl_note(u8 cmd);
+  void log_commit(u8 cmd) { if (tl_first_ || cmd == 0x50) tl_note(cmd); cmd_log_[cmd_n_++] = cmd; par_n_ += inflight_n_; inflight_n_ = 0; inflight_cmd_ = 0xFF; }
   void log_room() { if (cmd_n_ + 8 >= CMD_CAP || par_n_ + 40 >= PAR_CAP) drain_all(); }
   // Direct command port: one parameter of `cmd` per write.
   void log_port(u8 cmd, u32 value) {

@@ -1159,7 +1159,7 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
         (nvert == 0 || std::memcmp(d.kept_verts.data(), d.host_verts.data(), sizeof(GpuVert) * nvert) == 0) &&
         (d.sc_n == 0 || std::memcmp(d.kept_sc, d.sc, sizeof(Raster3D::Scissor) * d.sc_n) == 0)) {
       std::lock_guard<std::mutex> lk(d.m);
-      if (const int prev = d.slot_of(d.gen); prev >= 0) { d.slot_gen[prev] = ++d.gen; ++d.st.reused; tl::ev("R_reuse", static_cast<u32>(prev)); return true; }
+      if (const int prev = d.slot_of(d.gen); prev >= 0) { d.slot_gen[prev] = ++d.gen; ++d.st.reused; tl::ev("R_reuse", static_cast<u32>(prev), d.gen); return true; }
     }
     d.kept_ok = false;
     d.kept_polys.assign(d.host_polys.begin(), d.host_polys.begin() + npoly); d.kept_verts.assign(d.host_verts.begin(), d.host_verts.begin() + nvert);
@@ -1549,6 +1549,7 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   d.last_draws = draws;
   if (wbuf) ++d.st.wbuf;
   d.slot_gen[slot] = d.slot_first[slot] = ++d.gen;
+  tl::ev("R_gen", slot, d.gen);
   d.kept_ok = true;
   return true;
 }

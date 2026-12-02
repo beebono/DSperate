@@ -672,6 +672,7 @@ void Gpu3D::exec_single(u8 cmd, const u32* p) {
     break;
   case 0x41: break;   // end: no effect
   case 0x50:   // swap buffers
+    tl::ev("J_cmd", nds_.gpu.line(), nds_.frame_count);
     flush_attr_ = param & 3;   // finalise_list's sort mode
     streams_[bank_].swap_attr = flush_attr_;
     streams_[bank_].serial = ++stream_serial_;
@@ -1050,8 +1051,10 @@ void Gpu3D::record_polygon() {
   g.zero_dot_w_limit = zero_dot_w_limit_;
 }
 
+unsigned long long g_cull_stat[5];   // probe: submitted, outside the view, culled by facing, clipped, unclipped
 void Gpu3D::submit_polygon() {
   if (geom_skip_) { record_polygon(); return; }
+  ++g_cull_stat[0];
   const Vertex* src[4];
   u16 reused_idx[2] = {0, 0};
   int clipstart = 0, lastpolyverts = 0;
@@ -1078,7 +1081,7 @@ void Gpu3D::submit_polygon() {
   // vertices are untested and forbid the reject, as in the clipper.
   unsigned oc_all = clipstart == 0 ? 0x3Fu : 0u, oc_any = 0;
   for (int i = clipstart; i < nverts; ++i) { oc_all &= src[i]->oc; oc_any |= src[i]->oc; }
-  if (oc_all) { last_strip_poly_ = nullptr; return; }
+  if (oc_all) { ++g_cull_stat[1]; last_strip_poly_ = nullptr; return; }
 
   // Culling from the first three vertices' clip-space positions.
   const Vertex &v0 = *vptr_[0], &v1 = *vptr_[1], &v2 = *vptr_[2];
@@ -1088,8 +1091,9 @@ void Gpu3D::submit_polygon() {
   while ((((nx >> 31) ^ (nx >> 63)) != 0) || (((ny >> 31) ^ (ny >> 63)) != 0) || (((nz >> 31) ^ (nz >> 63)) != 0)) { nx >>= 4; ny >>= 4; nz >>= 4; }
   const s64 dot = static_cast<s64>(v1.pos[0]) * nx + static_cast<s64>(v1.pos[1]) * ny + static_cast<s64>(v1.pos[3]) * nz;
   const bool facing = dot <= 0;
-  if (dot < 0) { if (!(cur_polygon_attr_ & (1 << 7))) { last_strip_poly_ = nullptr; return; } }
-  else if (dot > 0) { if (!(cur_polygon_attr_ & (1 << 6))) { last_strip_poly_ = nullptr; return; } }
+  if (dot < 0) { if (!(cur_polygon_attr_ & (1 << 7))) { ++g_cull_stat[2]; last_strip_poly_ = nullptr; return; } }
+  else if (dot > 0) { if (!(cur_polygon_attr_ & (1 << 6))) { ++g_cull_stat[2]; last_strip_poly_ = nullptr; return; } }
+  ++g_cull_stat[oc_any ? 3 : 4];
 
   if (oc_any == 0) emit_polygon_unclipped(src, nverts, clipstart, reused_idx, facing);
   else emit_polygon_clipped(src, nverts, clipstart, reused_idx, lastpolyverts, facing);
@@ -1326,8 +1330,15 @@ void Gpu3D::vec_test(u32 param) {
 
 // ---- frame --------------------------------------------------------------------
 
+// DS_GPU_TIMELINE probe: when the game writes a frame's first command with parameters and its SWAP_BUFFERS (the log runs later).
+void Gpu3D::tl_note(u8 cmd) {
+  if (cmd == 0x50) { tl::ev("J_write", nds_.gpu.line(), nds_.frame_count); tl_first_ = true; return; }
+  tl_first_ = false;
+  tl::ev("J_first", nds_.gpu.line(), nds_.frame_count);
+}
+
 void Gpu3D::finalise_list() {
-    tl::ev("J_swap", nds_.gpu.line());
+    tl::ev("J_swap", nds_.gpu.line(), nds_.frame_count);
     sort_list(bank_, num_polygons_, num_opaque_, flush_attr_ & 1);
     ++swaps_;
     if (prof::enabled && list_unconsumed_) prof::add(prof::C_GX_LIST_DROPPED, 1);
@@ -1383,6 +1394,7 @@ void Gpu3D::vblank() {
                  dispcnt_, alpha_ref_, clear_attr1_, clear_attr2_, cmd_n_, gxstat_, nds_.io.cpu_io[0].ie, nds_.io.cpu_io[0].if_);
   if (!geometry_on_) return;
   drain_all();
+  { static const bool cs = std::getenv("DS_CULL_STAT") != nullptr; if (cs) std::fprintf(stderr, "cull frame %llu: submitted %llu, outside the view %llu, culled by facing %llu, clipped %llu, whole %llu; in the list %u\n", static_cast<unsigned long long>(nds_.frame_count), g_cull_stat[0], g_cull_stat[1], g_cull_stat[2], g_cull_stat[3], g_cull_stat[4], num_polygons_); std::memset(g_cull_stat, 0, sizeof g_cull_stat); }
   // The raster of the frame being displayed may still be running: it reads
   // its own copy of the render state and a bank the swap below leaves alone.
   if (rendering_on_) {

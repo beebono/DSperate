@@ -17,6 +17,7 @@
 #if DSPERATE_VULKAN
 #include "core/gpu/vk/vk_internal.h"
 
+#include <cstdlib>
 #include <chrono>
 #include <unistd.h>
 
@@ -659,6 +660,42 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
     }
     merge = &found;
   }
+  // DS_PRESENT_DUP_STAT=1 (probe): per 600 presents of this window, how many showed what the one before did
+  // (the shown screens' frames and merge planes, the 3D frame's number, the overlay idle), and how many had the
+  // same 2D with another 3D frame: what skipping a duplicate present could save.
+  {
+    static const bool on = std::getenv("DS_PRESENT_DUP_STAT") != nullptr;
+    if (on) {
+      struct St { u64 h2d = 0, g[2] = {}; bool ok = false; u32 n = 0, same = 0, same2d = 0, ovl = 0, merged = 0; };
+      static std::mutex sm; static std::unordered_map<const GpuPresent*, St> all;
+      std::lock_guard<std::mutex> lk(sm);
+      St& st = all[this];
+      u64 h = 1469598103934665603ull;
+      auto mix = [&](const u32* w, size_t n) { for (size_t i = 0; i + 1 < n; i += 2) { h ^= static_cast<u64>(w[i]) | (static_cast<u64>(w[i + 1]) << 32); h *= 1099511628211ull; h ^= h >> 29; } };
+      u64 g[2] = {0, 0}; bool any_merge = false;
+      for (int v = 0; v < std::min(nviews, 2); ++v) {
+        if (!views[v].shown) continue;
+        const int k = views[v].screen & 1;
+        mix(fb[k], 49152);
+        const u32 meta[8] = {static_cast<u32>(views[v].rect.x), static_cast<u32>(views[v].rect.y), static_cast<u32>(views[v].rect.w), static_cast<u32>(views[v].rect.h), static_cast<u32>(rot), grid, filter, inset_alpha};
+        mix(meta, 8);
+        if (merge && merge->s[k].view && merge->s[k].words && merge->s[k].lines) {
+          const Merge3D::Screen& m = merge->s[k];
+          mix(m.words, 49152); mix(m.lines, 192); if (m.coords) mix(m.coords, 49152);
+          g[k] = m.gen ^ (m.view << 20) ^ (static_cast<u64>(m.scale) << 60) ^ (m.live ? 1ull << 59 : 0); any_merge = true;
+        }
+      }
+      const bool overlay_busy = drawn.w > 0 && drawn.h > 0;
+      if (st.ok && h == st.h2d && !overlay_busy) { if (g[0] == st.g[0] && g[1] == st.g[1]) ++st.same; else ++st.same2d; }
+      st.ovl += overlay_busy; st.merged += any_merge;
+      st.h2d = h; st.g[0] = g[0]; st.g[1] = g[1]; st.ok = true;
+      if (++st.n == 600) {
+        std::fprintf(stderr, "present dup (%p): of 600 presents %u as the one before, %u more with the same 2D and another 3D frame; %u with a 3D merge, %u with the overlay drawing\n",
+                     static_cast<const void*>(this), st.same, st.same2d, st.merged, st.ovl);
+        st.n = st.same = st.same2d = st.ovl = st.merged = 0;
+      }
+    }
+  }
   u64 t1 = now(); d.t_retire += t1 - t0;
   u32* px = out.begin_frame();
   if (!px) return false;
@@ -940,6 +977,7 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
   }
   d.fence_live[slot] = true;
   gpu::tl::ev("P_submit", static_cast<u64>(slot), (merged_view[0] >= 0 || merged_view[1] >= 0) ? 1u : 0u, d.tl_id);
+  if (gpu::tl::on() && merge) for (int k = 0; k < 2; ++k) if (merged_view[k] >= 0) gpu::tl::ev("P_merge", merge->s[k].gen, (merge->s[k].live ? 1u : 0u) | static_cast<u64>(k) << 1, d.tl_id);
   if (merged_view[0] >= 0 || merged_view[1] >= 0) ++d.merge_frames;
   // DS_MERGE3D_CHECK=1: each merged view as presented against the CPU merge
   // of the same frame (Gpu::merge_split3d), where the view is unrotated, at a

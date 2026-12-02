@@ -412,7 +412,7 @@ public:
   FrameRef frame_ref(bool allow_lag = true) const;
   // Debug: a GPU frame's record at the raster's own scale (Raster3D::fine_for), once a line of `f` has been read.
   const u32* gpu_fine(const FrameRef& f, u32* scale) const;
-  void sync_line(const FrameRef& f, s32 y);   // any thread; each call waits for one band at most (a GPU frame: resolves the record once)
+  void sync_line(const FrameRef& f, s32 y, int why = 0);   // any thread; each call waits for one band at most (a GPU frame: resolves the record once)
   void sync_all();
   u64 last_band_sum_ns() const { return band_sum_ns_[0]; }   // serial raster cost of the last synced frame (sum over bands)
 private:

@@ -12,6 +12,10 @@
 #include <cstdlib>
 #include <ctime>
 #include <mutex>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 namespace ds::gpu::tl {
 inline std::FILE* file() { static std::FILE* const f = [] { const char* p = std::getenv("DS_GPU_TIMELINE"); return p && *p ? std::fopen(p, "w") : nullptr; }(); return f; }
 inline bool on() { return file() != nullptr; }
@@ -22,6 +26,11 @@ inline void ev(const char* tag, unsigned long long a = 0, unsigned long long b =
   static std::mutex m;
   const unsigned long long t = now();
   std::lock_guard<std::mutex> lk(m);
-  std::fprintf(f, "%s %llu %llu %llu %u\n", tag, t, a, b, id);
+#if defined(__linux__)
+  static thread_local const long tid = syscall(SYS_gettid);
+#else
+  const long tid = 0;
+#endif
+  std::fprintf(f, "%s %llu %llu %llu %u %ld\n", tag, t, a, b, id, tid);
 }
 }  // namespace ds::gpu::tl

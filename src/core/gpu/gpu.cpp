@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // DSperate - Nintendo DS emulator. Copyright (C) 2026 DSperate contributors.
+#include "core/gpu/gpu_timeline.h"
 #include "core/gpu/gpu.h"
 #include <chrono>
 #include "core/state/state.h"
@@ -730,6 +731,7 @@ void Gpu::begin_frame() {
     if (cap_late_) { for (int k = 0; k < 2; ++k) if (!late_[k].pending) late_at_ = k; cap_late_ = late_at_ >= 0; }
   }
   ref3d_ = nds_.gpu3d.frame_ref(!capture_on_ || cap_late_);
+  tl::ev("C_frame", ref3d_.gpu ? ref3d_.gpu_gen : 0, (capture_on_ ? 1u : 0u) | (cap_late_ ? 2u : 0u) | (static_cast<u64>(nds_.frame_count) << 8), nds_.gpu.line());
   // A frame the raster refused, drawn on the CPU: it has no record to wait for and no image to show the capture
   // from (its ref holds the picture itself). Captured as at 1x.
   if (cap_late_ && !ref3d_.gpu) { cap_late_ = false; late_at_ = -1; }
@@ -1767,7 +1769,7 @@ void Gpu::late_lines(LateCap& lc) {
   const u32 width = size == 0 ? 128 : 256, height = size == 0 ? 128 : 64 * size;
   Renderer3D::FrameRef r = lc.ref;
   r.allow_lag = false; r.out = nullptr;   // that frame's own record
-  nds_.gpu3d.renderer().sync_line(r, 0);
+  nds_.gpu3d.renderer().sync_line(r, 0, 1);
   alignas(16) Pixel merged[SCREEN_W];
   for (u32 line = 0; line < std::min<u32>(height, SCREEN_H); ++line) {
     if (!lc.kind[line]) continue;
@@ -2035,7 +2037,7 @@ void Gpu::merge_split3d(int screen, u32* dst) {
   if (!f.any) return;
   Renderer3D::FrameRef r = f.ref;
   r.allow_lag = false; r.out = nullptr;   // that frame's own record, as the present samples it
-  nds_.gpu3d.renderer().sync_line(r, 0);
+  nds_.gpu3d.renderer().sync_line(r, 0, 2);
   alignas(16) Pixel merged[SCREEN_W];
   alignas(16) u32 shown[SCREEN_W];
   for (u32 y = 0; y < SCREEN_H; ++y) {
@@ -2069,7 +2071,7 @@ bool Gpu::merge_split3d_scaled(int screen, u32 n, u32* dst) {
   if (f.any) {
     Renderer3D::FrameRef r = f.ref;
     r.allow_lag = false; r.out = nullptr;   // that frame's own record, as merge_split3d
-    nds_.gpu3d.renderer().sync_line(r, 0);
+    nds_.gpu3d.renderer().sync_line(r, 0, 3);
     u32 sc = 0;
     fine = nds_.gpu3d.renderer().gpu_fine(r, &sc);
     if (!fine || sc != n) return false;

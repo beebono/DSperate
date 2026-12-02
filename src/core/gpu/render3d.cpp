@@ -3009,13 +3009,13 @@ void Renderer3D::render(const Gpu3D& gx) {
     // same decodes of its textures: that picture stands.
     bool same_tex = false;
     if (!gpu_stream_post(&same_tex)) { geom_refused_ = true; geom_drawn_ = false; return; }
-    if (same_tex && gx.render_identical() && geom_drawn_ && gpu_frame_ && aa_ == aa_rendered_) { prof::add(prof::C_R3D_FRAMES_KEPT, 1); return; }
+    if (same_tex && gx.render_identical() && geom_drawn_ && gpu_frame_ && aa_ == aa_rendered_) { prof::add(prof::C_R3D_FRAMES_KEPT, 1); tl::ev("J_kept", gpu_gen_ - gpu_gen_base_, nds_.frame_count); return; }
     rendered_once_ = true; aa_rendered_ = aa_;
     {
       GpuJob* j = gpu_job_.get();
       { std::lock_guard<std::mutex> lk(j->m); j->cpu = true; j->bank = gx.stream_bank(); j->frame = nds_.frame_count; j->pending = true; ++j->posted; }
       j->cv.notify_all();
-      tl::ev("J_post");
+      tl::ev("J_post", gpu_gen_ + 1 - gpu_gen_base_, nds_.frame_count);
     }
     gpu_frame_ = true; ++gpu_gen_; pending_bands_ = 0; geom_drawn_ = true;
     return;
@@ -3617,15 +3617,18 @@ const u32* Renderer3D::gpu_fine(const FrameRef& f, u32* scale) const {
 // independent, so the compositor can read the top while the bottom still
 // draws. Reads nothing render() changes (the ref carries the cut/generation),
 // so it can run on the compositor thread while emulation dispatches the next frame.
-void Renderer3D::sync_line(const FrameRef& f, s32 y) {
+void Renderer3D::sync_line(const FrameRef& f, s32 y, int why) {
   if (f.gpu) {
     if (!f.out) {
+      const u64 tl_g = f.gpu_gen > gpu_gen_base_ ? f.gpu_gen - gpu_gen_base_ : 1;
+      tl::ev("N_ask", tl_g, f.allow_lag, static_cast<unsigned>(why));
       const double t0 = g_gpu_trace.on ? now_ms() : 0;
       // The frame before this one serves under the lag rule while the job
       // thread is still recording this one, with no wait on it.
       f.out = lean_ ? lean_->frame_ready(f.gpu_gen > gpu_gen_base_ ? f.gpu_gen - gpu_gen_base_ : 1, f.allow_lag) : nullptr;
       if (!f.out) { gpu_job_wait(); f.out = lean_ ? lean_->frame_ready(f.gpu_gen > gpu_gen_base_ ? f.gpu_gen - gpu_gen_base_ : 1, f.allow_lag) : nullptr; }
       if (!f.out) f.out = out_[display_].data();   // a Lean with no frame yet: a stale picture, not a null read
+      tl::ev("N_got", tl_g, f.allow_lag, static_cast<unsigned>(why));
       if (g_gpu_trace.on) { const double w = now_ms() - t0; g_gpu_trace.wait_ms += w; g_gpu_trace.wait_max = std::max(g_gpu_trace.wait_max, w); if (w > 0.2) ++g_gpu_trace.waited; }
     }
     return;
