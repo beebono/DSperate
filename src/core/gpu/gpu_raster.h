@@ -125,7 +125,7 @@ public:
   // frame's: 0 what precedes the main render pass (nothing now: the row table's compute once), 1 the main render pass (draws and resolve), 2 edge marking, 3 the rest
   // (the 1x record's pass, the copies out).
   static constexpr unsigned kStages = 4;
-  struct Stats { double stage_ms[kStages] = {}, stage_max[kStages] = {}; double record_ms = 0, queue_ms = 0, slot_wait_ms = 0, prep_ms = 0, gpu_ms = 0; u32 newest = 0, lagged = 0, stalled = 0, nolag = 0, timed = 0, wbuf = 0; u32 rec_late = 0;   /* 1x records made on a read, not with their frame */  double lat_ms = 0; u32 lat_n = 0; double gap_ms = 0; u32 gap_n = 0; };   // gap: submit to the first read of that frame   // lat: submit to signal, exact from blocking waits
+  struct Stats { double stage_ms[kStages] = {}, stage_max[kStages] = {}; double record_ms = 0, queue_ms = 0, slot_wait_ms = 0, prep_ms = 0, gpu_ms = 0; u32 newest = 0, lagged = 0, stalled = 0, nolag = 0, timed = 0, wbuf = 0; u32 rec_late = 0; u32 reused = 0;   /* submits that drew nothing: the frame before had the same inputs */   /* 1x records made on a read, not with their frame */  double lat_ms = 0; u32 lat_n = 0; double gap_ms = 0; u32 gap_n = 0; };   // gap: submit to the first read of that frame   // lat: submit to signal, exact from blocking waits
   virtual Stats stats(bool reset) = 0;
 
   // The renderer may give this raster stream frames (Renderer3D::gpu_stream_job: the vertex stage on the

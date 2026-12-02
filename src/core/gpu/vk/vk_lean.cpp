@@ -265,13 +265,20 @@ struct Lean::Impl {
   bool fence_live[kSlots] = {};   // submitted, not yet known finished
   bool valid[kSlots] = {};        // holds a finished, invalidated frame
   u64 gen = 0;                    // frames submitted
-  u64 slot_gen[kSlots] = {};      // the frame each slot holds (0: none, or being redrawn)
+  u64 slot_gen[kSlots] = {};      // the frame each slot holds (0: none, or being redrawn): the last of a run when later frames reused it
+  u64 slot_first[kSlots] = {};    // the first frame of that run (the frame drawn into the slot)
   u64 pinned[2] = {};             // pin(): frames whose slots stay out of the rotation
-  int slot_of(u64 g) const { if (g) for (u32 i = 0; i < kSlots; ++i) if (slot_gen[i] == g) return static_cast<int>(i); return -1; }
+  bool holds(u32 i, u64 g) const { return g && slot_gen[i] && slot_first[i] <= g && g <= slot_gen[i]; }
+  int slot_of(u64 g) const { if (g) for (u32 i = 0; i < kSlots; ++i) if (holds(i, g)) return static_cast<int>(i); return -1; }
+  // Frame reuse: the inputs of the frame last drawn. A submit with the very same ones (polygons, vertices,
+  // frame registers, tables, scissors; textures are named by their arena offsets, which a changed texture
+  // does not keep) draws nothing: the slot of the frame before takes its number too. DS_LEAN_REUSE=0: off.
+  std::vector<GpuPoly> kept_polys; std::vector<GpuVert> kept_verts; GpuFrame kept_f{}; GpuPost kept_post{};
+  Raster3D::Scissor kept_sc[16]; u32 kept_sc_n = 0; bool kept_ok = false;
   // The slot the next frame draws into: the oldest not pinned (with nothing pinned, the slots in turn).
   u32 next_slot() const {
     u32 best = 0; u64 bg = ~0ull;
-    for (u32 i = 0; i < kSlots; ++i) { const u64 g = slot_gen[i]; if (g && (g == pinned[0] || g == pinned[1])) continue; if (g < bg) { bg = g; best = i; } }
+    for (u32 i = 0; i < kSlots; ++i) { const u64 g = slot_gen[i]; if (holds(i, pinned[0]) || holds(i, pinned[1])) continue; if (g < bg) { bg = g; best = i; } }
     return best;
   }
   double submit_at[kSlots] = {};  // wall ms of each slot's submit (trace)
@@ -1100,7 +1107,64 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   const Api& a = *d.api;
   const DeviceInternal* vk = d.vk;
   if (npoly > DS_MAX_POLYS || nvert > DS_MAX_VERTS || ntexels > kTexelWords) return false;
+  // DS_LEAN_REUSE_STAT=1 (debug): per 600 submits, how many frames had the very inputs of the one before
+  // (or of the one before that), and in the others how many polygons and how much of the screen changed:
+  // what reusing a frame, or redrawing its changed part only, could save. Polygons are matched by list
+  // index, so a list with one inserted counts as all changed (a floor for the partial figure).
+  {
+    static const bool on = std::getenv("DS_LEAN_REUSE_STAT") != nullptr;
+    if (on) {
+      struct Kept { std::vector<GpuPoly> p; std::vector<GpuVert> v; GpuFrame f{}; GpuPost post{}; bool ok = false; };
+      static Kept kept[2];
+      static u32 n = 0, same1 = 0, same2 = 0, part = 0; static double poly_frac = 0, tile_frac = 0;
+      auto same = [&](const Kept& k) {
+        return k.ok && k.p.size() == npoly && k.v.size() == nvert && std::memcmp(&k.f, &fin, sizeof fin) == 0 && std::memcmp(&k.post, &d.host_post, sizeof(GpuPost)) == 0 &&
+               (npoly == 0 || std::memcmp(k.p.data(), d.host_polys.data(), sizeof(GpuPoly) * npoly) == 0) && (nvert == 0 || std::memcmp(k.v.data(), d.host_verts.data(), sizeof(GpuVert) * nvert) == 0);
+      };
+      if (same(kept[0])) ++same1;
+      else if (same(kept[1])) ++same2;
+      else if (kept[0].ok) {
+        const Kept& k = kept[0];
+        bool tile[12][16] = {};
+        auto mark = [&](const GpuPoly& p) { for (s32 y = std::max(0, p.ytop >> 4); y <= std::min(11, p.ybot >> 4); ++y) for (s32 x = std::max(0, p.xmin >> 4); x <= std::min(15, p.xmax >> 4); ++x) tile[y][x] = true; };
+        const bool state = std::memcmp(&k.f, &fin, sizeof fin) != 0 || std::memcmp(&k.post, &d.host_post, sizeof(GpuPost)) != 0;
+        const u32 lo = std::min<u32>(npoly, static_cast<u32>(k.p.size())), hi = std::max<u32>(npoly, static_cast<u32>(k.p.size()));
+        u32 changed = 0;
+        for (u32 i = 0; i < hi; ++i) {
+          const GpuPoly* a = i < npoly ? &d.host_polys[i] : nullptr; const GpuPoly* b = i < k.p.size() ? &k.p[i] : nullptr;
+          bool eq = a && b && !state && a->nverts == b->nverts;
+          if (eq) { GpuPoly x = *a, y = *b; x.first_vert = y.first_vert = 0; eq = std::memcmp(&x, &y, sizeof x) == 0 && std::memcmp(&d.host_verts[a->first_vert], &k.v[b->first_vert], sizeof(GpuVert) * a->nverts) == 0; }
+          if (eq) continue;
+          ++changed; if (a) mark(*a); if (b) mark(*b);
+        }
+        (void)lo;
+        u32 nt = 0; for (auto& row : tile) for (bool t : row) nt += t;
+        ++part; poly_frac += hi ? static_cast<double>(changed) / hi : 0.0; tile_frac += state ? 1.0 : nt / 192.0;
+      }
+      kept[1] = std::move(kept[0]);
+      kept[0].p.assign(d.host_polys.begin(), d.host_polys.begin() + npoly); kept[0].v.assign(d.host_verts.begin(), d.host_verts.begin() + nvert); kept[0].f = fin; kept[0].post = d.host_post; kept[0].ok = true;
+      if (++n == 600) {
+        std::fprintf(stderr, "lean reuse: of 600 frames %u as the one before, %u as the one before that; the other %u: %.0f%% of polygons and %.0f%% of the screen (16x16 tiles) changed\n",
+                     same1, same2, part, part ? 100.0 * poly_frac / part : 0.0, part ? 100.0 * tile_frac / part : 0.0);
+        n = same1 = same2 = part = 0; poly_frac = tile_frac = 0;
+      }
+    }
+  }
   const double t_in = now_ms();
+  {
+    static const bool reuse = !(std::getenv("DS_LEAN_REUSE") && std::getenv("DS_LEAN_REUSE")[0] == '0');
+    if (reuse && d.kept_ok && d.kept_polys.size() == npoly && d.kept_verts.size() == nvert && d.kept_sc_n == d.sc_n &&
+        std::memcmp(&d.kept_f, &fin, sizeof fin) == 0 && std::memcmp(&d.kept_post, &d.host_post, sizeof(GpuPost)) == 0 &&
+        (npoly == 0 || std::memcmp(d.kept_polys.data(), d.host_polys.data(), sizeof(GpuPoly) * npoly) == 0) &&
+        (nvert == 0 || std::memcmp(d.kept_verts.data(), d.host_verts.data(), sizeof(GpuVert) * nvert) == 0) &&
+        (d.sc_n == 0 || std::memcmp(d.kept_sc, d.sc, sizeof(Raster3D::Scissor) * d.sc_n) == 0)) {
+      std::lock_guard<std::mutex> lk(d.m);
+      if (const int prev = d.slot_of(d.gen); prev >= 0) { d.slot_gen[prev] = ++d.gen; ++d.st.reused; tl::ev("R_reuse", static_cast<u32>(prev)); return true; }
+    }
+    d.kept_ok = false;
+    d.kept_polys.assign(d.host_polys.begin(), d.host_polys.begin() + npoly); d.kept_verts.assign(d.host_verts.begin(), d.host_verts.begin() + nvert);
+    d.kept_f = fin; d.kept_post = d.host_post; d.kept_sc_n = d.sc_n; std::memcpy(d.kept_sc, d.sc, sizeof(Raster3D::Scissor) * d.sc_n);
+  }
   // The slot's previous frame must be off the GPU (four back: long done).
   u32 slot;
   bool with_rec = true;
@@ -1484,7 +1548,8 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   d.fence_live[slot] = true; d.submit_at[slot] = t_in;
   d.last_draws = draws;
   if (wbuf) ++d.st.wbuf;
-  d.slot_gen[slot] = ++d.gen;
+  d.slot_gen[slot] = d.slot_first[slot] = ++d.gen;
+  d.kept_ok = true;
   return true;
 }
 
@@ -1585,6 +1650,7 @@ void Lean::wait_all() {
   std::lock_guard<std::mutex> lk(d.m);
   for (u32 i = 0; i < Impl::kSlots; ++i) if (d.fence_live[i]) { d.api->vkWaitForFences(d.vk->dev, 1, &d.fence[i], VK_TRUE, ~0ull); finish_slot(d, i); }
   d.tex_flushed = 0;
+  d.kept_ok = false;   // the arena starts over: the same offsets will name other texels
 }
 
 // Slot `slot` finished (seen signalled, no wait): make it readable.
