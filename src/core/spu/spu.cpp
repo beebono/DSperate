@@ -326,10 +326,15 @@ void Spu::cap_run(Capture& cp, s32 sample) {
 void Spu::ev_mix(NDS& nds, u32) {
   Spu& s = nds.spu;
   s.run_to(nds.sched.event_time());
-  // Capture writes ARM7 RAM, so the batch drops to one sample while one runs.
-  // DS_SPU_CAP_BATCH=1 (probe): keep the batch while a capture runs; its RAM writes land up to a batch late.
-  static const bool cap_batch = std::getenv("DS_SPU_CAP_BATCH") && std::atoi(std::getenv("DS_SPU_CAP_BATCH")) != 0;
-  static const bool lazy = std::getenv("DS_SPU_CAP_BATCH") && std::atoi(std::getenv("DS_SPU_CAP_BATCH")) == 2;
+  // Capture writes ARM7 RAM. Mixing one sample an event while one runs keeps those writes on their cycle (about 550
+  // events a frame in Golden Sun: Dark Dawn against 35), and that is DS_SPU_CAP_BATCH=0. The default keeps the batch
+  // and catches the mixer up before an interrupt is requested (Io::request_irq): the capture's words reach RAM up
+  // to a batch late otherwise. Not sample-exact: the sound output differs from the exact mode's in most games
+  // that capture, inaudibly in Golden Sun's reverb, and a game can see the difference (Mario Kart DS's attract
+  // mode loads a frame sooner and draws another demo; from a state in a race its frames are the same for 3,000).
+  // DS_SPU_CAP_BATCH=1: the batch kept without the catch-up.
+  static const int cap_mode = std::getenv("DS_SPU_CAP_BATCH") ? std::atoi(std::getenv("DS_SPU_CAP_BATCH")) : 2;
+  static const bool cap_batch = cap_mode != 0, lazy = cap_mode == 2;
   s.cap_lazy_on_ = lazy;
   const u32 n = (!cap_batch && ((s.cap_[0].cnt | s.cap_[1].cnt) & 0x80)) ? 1 : s.batch_;
   nds.sched.schedule(EventId::Spu, s.mix_at_ + (n - 1) * s.mix_period_, ev_mix);

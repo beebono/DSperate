@@ -41,7 +41,7 @@ public:
   // as melonDS does. The DS only (no SOUNDBIAS stage on the DSi); captures keep their 16 bits. Not saved.
   void set_ten_bit(bool on) { ten_bit_ = on; }
   void catch_up();
-  // DS_SPU_CAP_BATCH=2 (probe): a capture is running under the kept batch; an interrupt request catches the mixer up first.
+  // A capture is running under the kept batch (ev_mix; DS_SPU_CAP_BATCH): an interrupt request catches the mixer up first.
   bool cap_lazy() const { return cap_lazy_on_ && ((cap_[0].cnt | cap_[1].cnt) & 0x80); }
   bool cap_lazy_on_ = false;
 
