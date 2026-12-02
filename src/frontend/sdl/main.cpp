@@ -55,6 +55,7 @@ using ds::i18n::tr;
 using ds::i18n::trf;
 #include "menu.h"
 #include "cpu_gov.h"
+#include "host_hold.h"
 #include "rom_ahead.h"
 #include "pacer.h"
 #include "present_thread.h"
@@ -2709,6 +2710,9 @@ sdl_ready:
     }
   }
   startup_off_rt.reset();
+  // DS_GPU_KWORKERS=N: the kernel's GPU job kworkers at SCHED_FIFO N while the game runs (host_hold.h).
+  ds::sdl::GpuJobWorkers gpu_kworkers;
+  if (const char* e = std::getenv("DS_GPU_KWORKERS"); e && std::atoi(e) > 0) std::fprintf(stderr, "gpu kworkers: %d raised to SCHED_FIFO %d\n", gpu_kworkers.start(std::atoi(e)), std::atoi(e));
   ds::sdl::Lid lid;
   if (!replay) lid.open();
   std::vector<s16> mic, mic_raw;
