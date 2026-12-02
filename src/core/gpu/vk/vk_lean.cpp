@@ -1667,7 +1667,7 @@ bool Lean::layer(u64 gen, Layer3D* out) {
   if (found < 0) return false;
   const u32 slot = static_cast<u32>(found);
   if (!d.res8[slot]) return false;
-  out->view = reinterpret_cast<u64>(d.res8[slot]); out->scale = d.fscale[slot] ? d.fscale[slot] : d.scale; out->gen = gen;
+  out->view = reinterpret_cast<u64>(d.res8[slot]); out->scale = d.fscale[slot] ? d.fscale[slot] : d.scale; out->gen = gen; out->drawn = d.slot_first[slot];
   out->wait = d.vk->queue2 ? this : nullptr;   // the raster's own queue: nothing orders a reader's submit after this frame's
   return true;
 }

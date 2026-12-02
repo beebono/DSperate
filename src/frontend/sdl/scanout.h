@@ -49,9 +49,13 @@ public:
   // What reached the panel (DS_FRAME_STATS), where the tier is told: frames shown, frames given to the tier and
   // never shown, and refreshes that showed a frame again because no new one was ready. `known` false: the tier
   // has no such report. Counted from panel_shown_reset() on.
-  struct Shown { bool known = false; u64 shown = 0, dropped = 0, repeats = 0; double refresh_hz = 0; };
+  // `skipped`: presents not made because the picture was the one already on the panel (note_duplicate()); the
+  // refreshes that showed it again are not repeats.
+  struct Shown { bool known = false; u64 shown = 0, dropped = 0, repeats = 0, skipped = 0; double refresh_hz = 0; };
   virtual Shown panel_shown() const { return {}; }
   virtual void panel_shown_reset() {}
+  // A frame equal to the one last given was not given again (GpuPresent): the panel goes on showing that one.
+  virtual void note_duplicate() {}
 };
 
 } // namespace ds::sdl

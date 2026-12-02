@@ -4937,7 +4937,7 @@ sdl_ready:
             }
             ds::sdl::Merge3D::Screen& m = merge.s[s];
             m.words = sf[s].words; m.coords = sf[s].coords; m.lines = sf[s].lines; m.scrolled = sf[s].scrolled;
-            m.view = layer.view; m.scale = layer.scale; m.wait = layer.wait; m.gen = layer.gen; m.live = sf[s].live;
+            m.view = layer.view; m.scale = layer.scale; m.wait = layer.wait; m.gen = layer.gen; m.drawn = layer.drawn; m.live = sf[s].live;
             m.later = layer.later; m.job = layer.job; m.from = layer.from;
             if (check && layer.scale == 1) { merge_expect[s].resize(ds::SCREEN_W * ds::SCREEN_H); nds.gpu.merge_split3d(s, merge_expect[s].data()); m.expect = merge_expect[s].data(); }
           }
@@ -5285,9 +5285,9 @@ sdl_ready:
         if (!(s.shown + s.dropped)) continue;
         // The console's 59.83 frames a second on a faster panel leave a refresh without a new frame now and then.
         const double due = s.refresh_hz > 0 ? static_cast<double>(s.shown) * std::max(0.0, s.refresh_hz * ds::kFrameBudgetMs / 1000.0 - 1.0) : 0.0;
-        std::fprintf(stderr, "shown (window %d): %llu of %llu frames reached the panel, %llu never did; %llu refreshes showed a frame again (%.0f are due at %.2f Hz)\n",
+        std::fprintf(stderr, "shown (window %d): %llu of %llu frames reached the panel, %llu never did; %llu refreshes showed a frame again (%.0f are due at %.2f Hz); %llu more frames were the picture already shown and not presented\n",
                      i, static_cast<unsigned long long>(s.shown), static_cast<unsigned long long>(s.shown + s.dropped), static_cast<unsigned long long>(s.dropped),
-                     static_cast<unsigned long long>(s.repeats), due, s.refresh_hz);
+                     static_cast<unsigned long long>(s.repeats), due, s.refresh_hz, static_cast<unsigned long long>(s.skipped));
       }
     }
     ds::prof::frame_breakdown(frame_ms);

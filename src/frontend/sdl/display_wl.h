@@ -67,6 +67,7 @@ public:
   // What the compositor says of each commit (wp_presentation, asked for under DS_FRAME_STATS alone).
   Shown panel_shown() const override;
   void panel_shown_reset() override;
+  void note_duplicate() override { ++skipped_; ++dup_since_; }
 
   // Public for the C listener tables; not part of the interface.
   static void on_release(void* data, struct wl_buffer* wb);
@@ -97,7 +98,8 @@ private:
   int output_index_ = -1;                 // saved open() arg, for reopen()
   bool dead_ = false;                     // protocol error; stop submitting
   // Written where the queue is dispatched (the presenting thread), read by the report.
-  std::atomic<u64> shown_{0}, dropped_{0}, repeats_{0}, refresh_ns_{0};
+  std::atomic<u64> shown_{0}, dropped_{0}, repeats_{0}, refresh_ns_{0}, skipped_{0};
+  std::atomic<u64> dup_since_{0};         // duplicates skipped since the last frame shown: that many refreshes without a new frame are no repeats
   std::atomic<bool> shown_restart_{false};   // the next frame shown starts the count (panel_shown_reset, a reopen)
   u64 last_shown_ns_ = 0;
 };

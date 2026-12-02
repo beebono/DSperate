@@ -22,6 +22,7 @@ struct LayerJobs { virtual ~LayerJobs() = default; virtual void layer_job_wait(u
 // and the reader calls resolve() on its own thread before its submit.
 struct Layer3D {
   u64 view = 0; u32 scale = 1; u64 gen = 0; Raster3D* wait = nullptr;
+  u64 drawn = 0;   // the frame that drew the image: an earlier one than `gen` when the raster reused it (0: not told)
   LayerJobs* later = nullptr; u64 job = 0; Raster3D* from = nullptr; bool live = true;
   // Waits for the frame's submit and asks its raster. A live frame the raster
   // refused has the frame before's image (the picture that stands). False: no image, no merge.
@@ -140,7 +141,7 @@ inline bool Layer3D::resolve() {
   const u64 g = gen; const bool was_live = live;
   Layer3D got;
   if (!from || !(from->layer(g, &got) || (was_live && g > 1 && from->layer(g - 1, &got)))) { view = 0; return false; }
-  view = got.view; scale = got.scale; gen = got.gen; wait = got.wait;
+  view = got.view; scale = got.scale; gen = got.gen; wait = got.wait; drawn = got.drawn;
   return true;
 }
 

@@ -35,6 +35,7 @@ struct Merge3D {
     u32 scale = 1;
     gpu::Raster3D* wait = nullptr;   // Layer3D::wait: layer_wait(gen) before the submit
     u64 gen = 0;
+    u64 drawn = 0;                   // Layer3D::drawn: the frame that drew the image (0: not told, `gen` then)
     const u32* expect = nullptr;
     bool live = true;                // this frame's 3D (else a capture's, shown again)
     gpu::LayerJobs* later = nullptr; // Layer3D::later, job, from: the view is not known yet, the presenter finds it (Layer3D::resolve) on its own thread

@@ -161,26 +161,35 @@ void DmabufOut::on_release(void* data, wl_buffer*) { static_cast<Buf*>(data)->bu
 
 namespace { const wl_buffer_listener buf_listener = { DmabufOut::on_release }; }
 
+// What a commit's feedback is told with: the tier and the duplicates skipped between the commit before and it.
+struct FeedbackOf { DmabufOut* out; u64 dups; };
+
 // A commit's fate. Shown: the time it reached the panel and the panel's refresh; more than one refresh since
 // the frame shown before it means the panel showed that one again in between. Discarded: a later commit took
 // its place before any refresh.
 void DmabufOut::on_presented(void* data, struct wp_presentation_feedback* fb, u32 tv_sec_hi, u32 tv_sec_lo, u32 tv_nsec, u32 refresh, u32, u32, u32) {
-  DmabufOut* o = static_cast<DmabufOut*>(data);
+  FeedbackOf* const f = static_cast<FeedbackOf*>(data);
+  DmabufOut* o = f->out; const u64 dups = f->dups;
+  delete f;
   wp_presentation_feedback_destroy(fb);
   const u64 t = ((static_cast<u64>(tv_sec_hi) << 32) | tv_sec_lo) * 1000000000ull + tv_nsec;
-  if (o->shown_restart_.exchange(false)) { o->shown_ = 0; o->dropped_ = 0; o->repeats_ = 0; o->last_shown_ns_ = 0; }
+  if (o->shown_restart_.exchange(false)) { o->shown_ = 0; o->dropped_ = 0; o->repeats_ = 0; o->skipped_ = 0; o->last_shown_ns_ = 0; }
   if (refresh) o->refresh_ns_ = refresh;
   const u64 r = o->refresh_ns_;
   if (o->last_shown_ns_ && r && t > o->last_shown_ns_) {
     const u64 n = (t - o->last_shown_ns_ + r / 2) / r;   // refreshes from the last frame shown to this one
-    if (n > 1) o->repeats_ += n - 1;
+    // `dups` frames between the two were duplicates and not presented: the panel was meant to show the frame again.
+    if (n > 1 + dups) o->repeats_ += n - 1 - dups;
   }
   o->last_shown_ns_ = t;
   ++o->shown_;
 }
 void DmabufOut::on_discarded(void* data, struct wp_presentation_feedback* fb) {
   wp_presentation_feedback_destroy(fb);
-  DmabufOut* o = static_cast<DmabufOut*>(data);
+  FeedbackOf* const f = static_cast<FeedbackOf*>(data);
+  DmabufOut* o = f->out;
+  o->dup_since_ += f->dups;   // they pass to the commit that took this one's place
+  delete f;
   if (!o->shown_restart_) ++o->dropped_;
 }
 namespace {
@@ -189,7 +198,7 @@ const wp_presentation_feedback_listener feedback_listener = { on_sync_output, Dm
 }
 ScanoutOut::Shown DmabufOut::panel_shown() const {
   Shown s;
-  s.known = g_.pres != nullptr; s.shown = shown_; s.dropped = dropped_; s.repeats = repeats_;
+  s.known = g_.pres != nullptr; s.shown = shown_; s.dropped = dropped_; s.repeats = repeats_; s.skipped = skipped_;
   if (const u64 r = refresh_ns_) s.refresh_hz = 1e9 / static_cast<double>(r);
   return s;
 }
@@ -344,7 +353,7 @@ void DmabufOut::end_frame() {
   b.busy = true;
   wl_surface_attach(surf_, b.wb, 0, 0);
   wl_surface_damage(surf_, 0, 0, w_, h_);
-  if (g_.pres) wp_presentation_feedback_add_listener(wp_presentation_feedback(g_.pres, surf_), &feedback_listener, this);
+  if (g_.pres) wp_presentation_feedback_add_listener(wp_presentation_feedback(g_.pres, surf_), &feedback_listener, new FeedbackOf{this, dup_since_.exchange(0)});
   wl_surface_commit(surf_);
   wl_display_flush(dpy_);
   cur_ = -1;
