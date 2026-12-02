@@ -1475,6 +1475,12 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   tl::ev("R_submit", slot);
   std::lock_guard<std::mutex> lk(d.m);
   d.st.record_ms += t_q - t_rec; d.st.queue_ms += now_ms() - t_q; d.st.slot_wait_ms += t_prep - t_in; d.st.prep_ms += t_rec - t_prep;
+  // DS_LEAN_SPIKE=ms (debug): a submit whose recording or queue call took longer, with the pass it used
+  // (the Mali-G52 blob spends 10-20 ms of CPU the first time a pass and attachment set is begun, per melonds-nano).
+  { static const double spike = std::getenv("DS_LEAN_SPIKE") ? std::atof(std::getenv("DS_LEAN_SPIKE")) : 0.0;
+    if (spike > 0.0 && (t_q - t_rec > spike || now_ms() - t_q > spike))
+      std::fprintf(stderr, "lean spike: gen %llu record %.2f ms queue %.2f ms; pass %s%s%s, %ux%u, slot %u\n", static_cast<unsigned long long>(d.gen), t_q - t_rec, now_ms() - t_q,
+                   d.mshw ? "hw-resolve" : marking ? "keep" : nm ? "no-id" : "plain", marking ? "+mark" : "", (f.dispcnt & 128u) ? "+fog" : "", W, H, slot); }
   d.fence_live[slot] = true; d.submit_at[slot] = t_in;
   d.last_draws = draws;
   if (wbuf) ++d.st.wbuf;
