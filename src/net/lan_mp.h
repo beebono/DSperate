@@ -13,6 +13,7 @@
 
 #include "core/io/wifi_transport.h"
 #include <array>
+#include <chrono>
 #include <map>
 #include <mutex>
 #include <queue>
@@ -91,6 +92,12 @@ public:
   unsigned frames_kept() const { return kept_; }              // regular frames that came during a reply round, kept
   unsigned frames_unsent() const { return unsent_; }          // MP frames with no radio on to hear them
   u32 stale_ms() const { return stale_ms_; }
+  // Where a reply round's time goes, in microseconds since the last call (which resets them): a client's
+  // CMD off the wire -> its reply sent (its own catch-up to the CMD's time), and a host's CMD sent -> the
+  // first reply off the wire (that, plus the way there and back).
+  struct Turnaround { unsigned n = 0; double total_us = 0, max_us = 0; };
+  Turnaround take_client_turnaround() { const Turnaround t = cru_; cru_ = {}; return t; }
+  Turnaround take_host_turnaround() { const Turnaround t = h2r_; h2r_ = {}; return t; }
   // The bound on one reply/host-packet wait, in milliseconds (clamped to 5..250).
   static constexpr int kDefaultRecvTimeoutMs = 25;
   void set_recv_timeout_ms(int ms);
@@ -102,6 +109,19 @@ public:
   // host_frame_queued(): one is there already. Scheduling only: what the core receives is unchanged.
   bool idle_wait(double ms);
   bool host_frame_queued() const;
+  // The horizon (off unless set_horizon(true) on both consoles; agreed per peer with a hello on the command
+  // channel, which a build without it and melonDS drop as an unknown command). An MP host calls
+  // send_horizon(its wireless clock) between slices: once its last frame no longer covers the clients (past
+  // an ACK's run-ahead, or after a regular frame), each peer that said hello is told "nothing from me before
+  // t", with the count and last stamp of the frames sent so far. A client takes a promise only when it holds
+  // those frames (host_horizon), and its core runs on to t instead of stopping for the next CMD.
+  // Wire-compatible with the handheld-link-cores DSperate build (Squirbie, "hbmp horizon"), whose design it is.
+  void set_horizon(bool on) { horizon_on_ = on; }
+  bool horizon_on() const { return horizon_on_; }
+  void send_horizon(u64 host_us);
+  u64  host_horizon() override;
+  unsigned horizons_sent() const { return hz_tx_; }
+  unsigned horizons_used() const { return hz_use_; }   // client: syncs that ran on instead of blocking
 
   // MpTransport
   void begin() override;
@@ -159,6 +179,22 @@ private:
   std::string join_host_;
   u32 join_addr_ = 0, join_start_ms_ = 0;
   int join_state_ = 0;               // 0 connecting, 1 connected, awaiting ClientInit
+  bool horizon_on_ = false;
+  u16  horizon_peers_ = 0;                  // player slots that said hello
+  u64  sent_n_ = 0, sent_last_ts_ = 0;      // frames we sent (regular, CMD, ACK) and the last one's stamp
+  u64  granted_ = ~u64{0};                  // how far our last frame lets a client run (~0: it waits for our ACK)
+  u64  horizon_sent_ = 0, last_cmd_ts_ = 0; // our last promise; our last CMD (promises only while CMDs flow)
+  std::array<u64, 16> recv_n_{}, recv_last_ts_{};   // frames in from each sender, the last one's stamp
+  u64  horizon_t_ = 0;                      // the promise in force, from horizon_from_
+  int  horizon_from_ = -1;
+  bool horizon_wake_ = false, horizon_woke_ = false;   // a blocking host-frame wait ends on a newer promise
+  unsigned hz_tx_ = 0, hz_use_ = 0;
+  void send_hello(_ENetPeer* peer);
+  bool take_horizon(const u8* body, u32 len, u32 sender);
+  void horizon_forget(int slot);
+  Turnaround cru_, h2r_;
+  std::chrono::steady_clock::time_point cmd_rx_tp_{}, cmd_take_tp_{}, cmd_sent_tp_{};
+  bool cmd_pending_ = false, h2r_armed_ = false;
   unsigned wait_count_ = 0, wait_timeouts_ = 0;
   double wait_total_ms_ = 0, wait_max_ms_ = 0;
 };

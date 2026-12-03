@@ -58,6 +58,9 @@ public:
   // yet received in full (its timestamp still ahead, or receiving), and a CMD's reply goes out at its end.
   // As the MP host: the replies are in (the CMD slot is in its reply window) and the ACK the clients wait
   // for is not out. A frontend that paces a session's frame in slices does not pause while this holds.
+  // As the MP host (beacon slot armed, not a client): this console's wireless clock in microseconds, which
+  // a transport may promise its clients (MpTransport::host_horizon); 0 otherwise.
+  u64 mp_host_us() const { return (on_ && is_mp_ && !is_mp_client_) ? us_timestamp_ : 0; }
   bool mp_peer_waiting() const {
     if (is_mp_client_ && (rx_timestamp_ != 0 || (com_status_ & 1))) return true;
     return (com_status_ & 2) && tx_cur_slot_ == 1 && tx_slots_[1].cur_phase == 2;

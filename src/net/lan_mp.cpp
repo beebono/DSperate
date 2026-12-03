@@ -33,6 +33,10 @@ constexpr u32 kLocalhost = 0x0100007F;        // 127.0.0.1 in network order
 constexpr u16 kDiscoveryPort = 7063, kLanPort = 7064;
 enum { Chan_Cmd = 0, Chan_MP = 1 };
 enum : u8 { Cmd_ClientInit = 1, Cmd_PlayerInfo, Cmd_PlayerList, Cmd_PlayerConnect, Cmd_PlayerDisconnect };
+// The horizon's own (lan_mp.h): values shared with the handheld-link-cores build.
+constexpr u8  Cmd_Hello = 0x48;           // "H": the peer speaks the horizon
+constexpr u32 kHelloMagic = 0x504D4248;   // "HBMP"
+constexpr u32 kTypeHorizon = 4;           // an MP-channel promise, sent only to peers that said hello
 
 struct DiscoveryData {          // melonDS's, byte for byte
   u32 magic, version, tick;
@@ -271,6 +275,7 @@ int LanMp::step_join(int wait_ms) {
       cmd[0] = Cmd_PlayerInfo; put32(cmd + 1, kLanMagic); put32(cmd + 5, kProtocolVersion);
       std::memcpy(cmd + 9, &me_, sizeof(Player));
       enet_peer_send(ev.peer, Chan_Cmd, enet_packet_create(cmd, sizeof cmd, ENET_PACKET_FLAG_RELIABLE));
+      send_hello(ev.peer);
       host_address_ = join_addr_;
       last_host_id_ = -1; last_host_peer_ = nullptr;
       peers_[0] = join_peer_;
@@ -305,6 +310,9 @@ void LanMp::end_session() {
   }
   if (host_) { enet_host_flush(host_); enet_host_destroy(host_); host_ = nullptr; }
   is_host_ = false;
+  // nothing of the horizon carries over to the next session
+  horizon_peers_ = 0; sent_n_ = 0; sent_last_ts_ = 0; granted_ = ~u64{0}; horizon_sent_ = 0; last_cmd_ts_ = 0;
+  recv_n_.fill(0); recv_last_ts_.fill(0); horizon_t_ = 0; horizon_from_ = -1;
 }
 
 void LanMp::host_update_player_list() {
@@ -342,6 +350,7 @@ void LanMp::process_host_event(ENetEvent& ev) {
     const int id = slot_of(p);
     connected_mask_ &= static_cast<u16>(~(1 << id));
     peers_[id] = nullptr;
+    horizon_forget(id);
     LAN_LOG("client %d left\n", id);
     p->id = 0; p->status = PlayerStatus::None;
     num_players_--;
@@ -365,10 +374,15 @@ void LanMp::process_host_event(ENetEvent& ev) {
       }
       LAN_LOG("client %d is \"%s\"\n", p.id, p.name);
       host_update_player_list();
+      send_hello(ev.peer);
       // catch up a late joiner that missed the power-on connect broadcast
       if (connected_mask_ & (1 << me_.id)) { const u8 c = Cmd_PlayerConnect; enet_peer_send(ev.peer, Chan_Cmd, enet_packet_create(&c, 1, ENET_PACKET_FLAG_RELIABLE)); }
       break;
     }
+    case Cmd_Hello:   // the peer speaks the horizon; it counts only where we do too
+      if (horizon_on_ && ev.packet->dataLength == 9 && get32(d + 1) == kHelloMagic)
+        if (Player* p = static_cast<Player*>(ev.peer->data)) horizon_peers_ |= static_cast<u16>(1u << slot_of(p));
+      break;
     case Cmd_PlayerConnect: if (ev.packet->dataLength == 1) if (Player* p = static_cast<Player*>(ev.peer->data)) { connected_mask_ |= static_cast<u16>(1 << slot_of(p)); LAN_LOG("player %d radio on (mask %04x)\n", slot_of(p), connected_mask_); } break;
     case Cmd_PlayerDisconnect: if (ev.packet->dataLength == 1) if (Player* p = static_cast<Player*>(ev.peer->data)) { connected_mask_ &= static_cast<u16>(~(1 << slot_of(p))); LAN_LOG("player %d radio off (mask %04x)\n", slot_of(p), connected_mask_); } break;
     default: break;
@@ -392,6 +406,7 @@ void LanMp::process_client_event(ENetEvent& ev) {
     peers_[pid] = ev.peer;
     ev.peer->data = &players_[pid];
     no_throttle(ev.peer);
+    send_hello(ev.peer);   // between guests too: a guest can be the DS parent
     if (connected_mask_ & (1 << me_.id)) { const u8 c = Cmd_PlayerConnect; enet_peer_send(ev.peer, Chan_Cmd, enet_packet_create(&c, 1, ENET_PACKET_FLAG_RELIABLE)); }
     break;
   }
@@ -401,6 +416,7 @@ void LanMp::process_client_event(ENetEvent& ev) {
     const int id = slot_of(p);
     connected_mask_ &= static_cast<u16>(~(1 << id));
     peers_[id] = nullptr;
+    horizon_forget(id);
     { std::lock_guard<std::mutex> l(players_mutex_); p->status = PlayerStatus::Disconnected; }
     break;
   }
@@ -427,6 +443,10 @@ void LanMp::process_client_event(ENetEvent& ev) {
       }
       break;
     }
+    case Cmd_Hello:   // the peer speaks the horizon; it counts only where we do too
+      if (horizon_on_ && ev.packet->dataLength == 9 && get32(d + 1) == kHelloMagic)
+        if (Player* p = static_cast<Player*>(ev.peer->data)) horizon_peers_ |= static_cast<u16>(1u << slot_of(p));
+      break;
     case Cmd_PlayerConnect: if (ev.packet->dataLength == 1) if (Player* p = static_cast<Player*>(ev.peer->data)) { connected_mask_ |= static_cast<u16>(1 << slot_of(p)); LAN_LOG("player %d radio on (mask %04x)\n", slot_of(p), connected_mask_); } break;
     case Cmd_PlayerDisconnect: if (ev.packet->dataLength == 1) if (Player* p = static_cast<Player*>(ev.peer->data)) { connected_mask_ &= static_cast<u16>(~(1 << slot_of(p))); LAN_LOG("player %d radio off (mask %04x)\n", slot_of(p), connected_mask_); } break;
     default: break;
@@ -477,10 +497,23 @@ void LanMp::process_lan(int type, int wait_ms) {
                         h->sender_id < 16 && h->sender_id != static_cast<u32>(me_.id) &&
                         h->length <= ev.packet->dataLength - sizeof(MpPacketHeader);
       if (!good) { enet_packet_destroy(ev.packet); }
+      else if ((h->type & 0xFFFF) == kTypeHorizon) {   // a promise, not a frame: never queued
+        const bool newer = horizon_on_ && take_horizon(ev.packet->data + sizeof(MpPacketHeader), h->length, h->sender_id);
+        enet_packet_destroy(ev.packet);
+        if (newer && horizon_wake_) { horizon_woke_ = true; return; }
+      }
       else {
+        // What a sender's promise counts: its frames to every console (not replies, which go to the MP host alone).
+        if ((h->type & 0xFFFF) != 2) { recv_n_[h->sender_id]++; recv_last_ts_[h->sender_id] = h->timestamp; }
         h->magic = ms_now();
         ev.packet->userData = ev.peer;
         rx_.push(ev.packet);
+        if ((h->type & 0xFFFF) == 1) cmd_rx_tp_ = std::chrono::steady_clock::now();
+        else if ((h->type & 0xFFFF) == 2 && h2r_armed_) {
+          h2r_armed_ = false;
+          const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - cmd_sent_tp_).count();
+          h2r_.n++; h2r_.total_us += us; h2r_.max_us = std::max(h2r_.max_us, us);
+        }
         if (++taken >= kDrainMax) return;
         timeout = 0;
         continue;
@@ -560,6 +593,68 @@ bool LanMp::idle_wait(double ms) {
   }
 }
 
+// ---- the horizon (lan_mp.h) ----
+void LanMp::send_hello(ENetPeer* peer) {
+  if (!horizon_on_ || !peer) return;
+  u8 cmd[9];
+  cmd[0] = Cmd_Hello; put32(cmd + 1, kHelloMagic); put32(cmd + 5, 1);
+  enet_peer_send(peer, Chan_Cmd, enet_packet_create(cmd, sizeof cmd, ENET_PACKET_FLAG_RELIABLE));
+}
+
+void LanMp::horizon_forget(int slot) {
+  if (slot < 0 || slot >= 16) return;
+  horizon_peers_ &= static_cast<u16>(~(1u << slot));
+  recv_n_[slot] = 0; recv_last_ts_[slot] = 0;
+  if (horizon_from_ == slot) { horizon_from_ = -1; horizon_t_ = 0; }
+}
+
+void LanMp::send_horizon(u64 t) {
+  if (!horizon_on_ || !host_ || !horizon_peers_ || !t) return;
+  // Our last frame still covers the clients (a CMD's reply window: they wait for our ACK; an ACK's
+  // run-ahead), or the last promise is under half a millisecond old: nothing to add.
+  if (granted_ == ~u64{0} || t <= granted_ || t < horizon_sent_ + 500) return;
+  if (!last_cmd_ts_ || t > last_cmd_ts_ + 100000) return;   // no CMD for 100 ms: no client keeps step with us
+  u8 body[24];
+  std::memcpy(body, &t, 8); std::memcpy(body + 8, &sent_n_, 8); std::memcpy(body + 16, &sent_last_ts_, 8);
+  ENetPacket* pkt = enet_packet_create(nullptr, sizeof(MpPacketHeader) + sizeof body, ENET_PACKET_FLAG_UNSEQUENCED);
+  const MpPacketHeader h{kPacketMagic, static_cast<u32>(me_.id), kTypeHorizon, static_cast<u32>(sizeof body), t};
+  std::memcpy(pkt->data, &h, sizeof h);
+  std::memcpy(pkt->data + sizeof h, body, sizeof body);
+  bool sent = false;
+  for (int i = 0; i < 16; ++i) {
+    if (i == me_.id || !peers_[i] || !(horizon_peers_ & (1u << i)) || !(connected_mask_ & (1 << i))) continue;
+    if (enet_peer_send(peers_[i], Chan_MP, pkt) == 0) sent = true;
+  }
+  if (!sent) { enet_packet_destroy(pkt); return; }
+  enet_host_flush(host_);
+  horizon_sent_ = t;
+  hz_tx_++;
+}
+
+// A promise from `sender`: its clock t, the frames it has sent n, the last one's stamp. Kept only when the
+// last frame it sent is the last we got from it: everything before is then in, or lost for good (frames go
+// out in order). Fewer counted here than it sent were lost on the way, or sent before we joined: count as
+// it does.
+bool LanMp::take_horizon(const u8* b, u32 len, u32 sender) {
+  if (len < 24 || sender >= 16 || !(horizon_peers_ & (1u << sender))) return false;
+  u64 t, n, last;
+  std::memcpy(&t, b, 8); std::memcpy(&n, b + 8, 8); std::memcpy(&last, b + 16, 8);
+  if (recv_last_ts_[sender] != last || recv_n_[sender] > n) return false;   // its frames are still on the way
+  recv_n_[sender] = n;
+  if (horizon_from_ != static_cast<int>(sender)) { horizon_from_ = static_cast<int>(sender); horizon_t_ = 0; }
+  if (t <= horizon_t_) return false;
+  horizon_t_ = t;
+  return true;
+}
+
+u64 LanMp::host_horizon() {
+  if (!horizon_on_ || !host_ || last_host_id_ < 0 || last_host_id_ >= 16 || !(horizon_peers_ & (1u << last_host_id_))) return 0;
+  process_lan(0);   // what has come: a frame is queued (the core takes it first, as without this), a promise is noted
+  if (!rx_.empty() || horizon_from_ != last_host_id_ || !horizon_t_) return 0;
+  hz_use_++;
+  return horizon_t_;
+}
+
 // ---- MpTransport -------------------------------------------------------------
 void LanMp::begin() {
   if (!host_) return;
@@ -583,6 +678,12 @@ int LanMp::send_generic(u32 type, const u8* data, int len, u64 timestamp) {
   MpPacketHeader h{kPacketMagic, static_cast<u32>(me_.id), type, static_cast<u32>(len), timestamp};
   std::memcpy(pkt->data, &h, sizeof h);
   if (len) std::memcpy(pkt->data + sizeof h, data, static_cast<size_t>(len));
+  if ((type & 0xFFFF) != 2) {   // what our promises count, and how far this frame lets a client run
+    const u32 kind = type & 0xFFFF;
+    sent_n_++; sent_last_ts_ = timestamp;
+    granted_ = kind == 1 ? ~u64{0} : kind == 3 && len >= 4 ? timestamp + get32(data) : timestamp;
+    if (kind == 1) last_cmd_ts_ = timestamp;
+  }
   if ((type & 0xFFFF) == 2 && last_host_peer_) enet_peer_send(last_host_peer_, Chan_MP, pkt);
   else {
     // To the consoles whose radio is on, as on the air: one that said its radio is off (or has not said it
@@ -601,8 +702,10 @@ int LanMp::send_generic(u32 type, const u8* data, int len, u64 timestamp) {
 
 int LanMp::recv_generic(u8* data, bool block, u64* timestamp) {
   if (!host_) return 0;
+  horizon_wake_ = block && horizon_on_; horizon_woke_ = false;   // a newer promise ends a blocking wait too
   process_lan(block ? 2 : 1);
-  if (rx_.empty()) { if (block) wait_timeouts_++; return 0; }
+  horizon_wake_ = false;
+  if (rx_.empty()) { if (block && !horizon_woke_) wait_timeouts_++; return 0; }
   ENetPacket* pkt = rx_.front(); rx_.pop();
   auto* h = reinterpret_cast<MpPacketHeader*>(pkt->data);
   u32 len = h->length;
@@ -611,6 +714,7 @@ int LanMp::recv_generic(u8* data, bool block, u64* timestamp) {
     std::memcpy(data, pkt->data + sizeof(MpPacketHeader), len);
     if (h->type == 1) { last_host_id_ = static_cast<int>(h->sender_id); last_host_peer_ = static_cast<ENetPeer*>(pkt->userData); }
   }
+  if (h->type == 1) { cmd_take_tp_ = cmd_rx_tp_; cmd_pending_ = true; }
   if (timestamp) *timestamp = h->timestamp;
   enet_packet_destroy(pkt);
   return static_cast<int>(len);
@@ -627,9 +731,17 @@ int LanMp::send_cmd(const u8* data, int len, u64 timestamp) {
     else keep.push(pkt);
   }
   rx_.swap(keep);
+  cmd_sent_tp_ = std::chrono::steady_clock::now(); h2r_armed_ = true;
   return send_generic(1, data, len, timestamp);
 }
-int LanMp::send_reply(const u8* data, int len, u64 timestamp, u16 aid) { return send_generic(2 | (u32(aid) << 16), data, len, timestamp); }
+int LanMp::send_reply(const u8* data, int len, u64 timestamp, u16 aid) {
+  if (cmd_pending_) {
+    cmd_pending_ = false;
+    const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - cmd_take_tp_).count();
+    cru_.n++; cru_.total_us += us; cru_.max_us = std::max(cru_.max_us, us);
+  }
+  return send_generic(2 | (u32(aid) << 16), data, len, timestamp);
+}
 int LanMp::send_ack(const u8* data, int len, u64 timestamp) { return send_generic(3, data, len, timestamp); }
 int LanMp::peek_host_packet(u8* data, u64* timestamp) {
   if (!host_) return 0;
@@ -645,6 +757,7 @@ int LanMp::peek_host_packet(u8* data, u64* timestamp) {
     std::memcpy(data, pkt->data + sizeof(MpPacketHeader), len);
     if (h->type == 1) { last_host_id_ = static_cast<int>(h->sender_id); last_host_peer_ = static_cast<ENetPeer*>(pkt->userData); }
   }
+  if (h->type == 1) { cmd_take_tp_ = cmd_rx_tp_; cmd_pending_ = true; }
   if (timestamp) *timestamp = h->timestamp;
   enet_packet_destroy(pkt);
   return static_cast<int>(len);

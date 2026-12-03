@@ -797,6 +797,14 @@ bool Wifi::check_rx(int type) {   // 0 = regular, 1 = MP replies, 2 = MP host fr
   if (reg(W_PowerState) & 0x0200) return false;
   if (!(reg(W_RXCnt) & 0x8000)) return false;
   if (reg(W_RXBufBegin) == reg(W_RXBufEnd)) return false;
+  // At next_sync_ (type 2) a client would block for the host's next frame. With the host's promise to send
+  // nothing before h, and every frame it did send taken, the client runs on to h instead: the two consoles
+  // stop taking turns over the gap between exchanges. Exact: a frame still to come is stamped h or later.
+  // One tick short, so a frame stamped h is held and taken at h as without the promise.
+  if (type == 2 && mp_ && !rx_timestamp_) {
+    const u64 h = mp_->host_horizon();
+    if (h > us_timestamp_ + kTimerInterval) { next_sync_ = h - kTimerInterval; return false; }
+  }
   int rxlen, framelen;
   u16 framectl;
   u8 txrate;

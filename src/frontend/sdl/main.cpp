@@ -3712,6 +3712,9 @@ sdl_ready:
     auto l = std::make_unique<ds::net::LanMp>();
     const char* env = std::getenv("DS_LAN_TIMEOUT_MS");
     l->set_recv_timeout_ms(env ? std::atoi(env) : static_cast<int>(cfg.num("net.lan_timeout_ms", ds::net::LanMp::kDefaultRecvTimeoutMs)));
+    // net.lan_horizon (DS_LAN_HORIZON wins): the MP host tells its clients how long it will send nothing, so
+    // they keep emulating instead of stopping for its next frame. Only between consoles that both have it on.
+    { const char* hz = std::getenv("DS_LAN_HORIZON"); l->set_horizon(hz ? std::atoi(hz) != 0 : cfg.flag("net.lan_horizon", false)); }
     if (l->recv_timeout_ms() != ds::net::LanMp::kDefaultRecvTimeoutMs) VLOG("lan: MP waits bounded at %d ms\n", l->recv_timeout_ms());
     return l;
   };
@@ -4699,6 +4702,12 @@ sdl_ready:
         VLOG("lan pacing: 600 frames in %ums (%.1f fps), %u waits, %.1f ms waiting, %u timeouts (max %.1f ms so far), radios %04x; so far %u stale frames dropped, %u regular kept in a reply round, %u unsent with no radio on\n",
              wall, wall ? 600000.0 / wall : 0.0, lan->wait_count() - last_n, lan->wait_total_ms() - last_ms,
              lan->wait_timeouts() - last_to, lan->wait_max_ms(), lan->connected_mask(), lan->stale_drops(), lan->frames_kept(), lan->frames_unsent());
+        {
+          const auto c = lan->take_client_turnaround(); const auto h = lan->take_host_turnaround();
+          if (c.n) VLOG("lan turn-round (client): %u CMDs answered %.2f ms after they arrived, on average (max %.2f)\n", c.n, c.total_us / c.n / 1000, c.max_us / 1000);
+          if (h.n) VLOG("lan turn-round (host): the first reply to %u CMDs came %.2f ms after they were sent, on average (max %.2f)\n", h.n, h.total_us / h.n / 1000, h.max_us / 1000);
+        }
+        if (lan->horizon_on()) VLOG("lan horizon: %u promises sent, %u syncs ran on instead of blocking (so far)\n", lan->horizons_sent(), lan->horizons_used());
       }
       last_tick = now_tick;
       last_n = lan->wait_count(); last_ms = lan->wait_total_ms(); last_to = lan->wait_timeouts();
@@ -4738,6 +4747,7 @@ sdl_ready:
       constexpr u64 slice = ds::ARM9_CLOCK_HZ / 1000;
       constexpr int slices = static_cast<int>(ds::CYCLES_PER_FRAME / slice) + 1;
       for (int k = 1; !nds.run_frame_slice(slice); ++k) {
+        if (lan->horizon_on()) lan->send_horizon(nds.io.wifi.mp_host_us());
         const Uint64 due = frame_end - static_cast<Uint64>(frame_ns * ticks_per_ns * (slices - k) / slices);
         const Uint64 now = SDL_GetPerformanceCounter();
         // The pause sleeps on the session's socket, so a host frame ends it, and there is none while a peer

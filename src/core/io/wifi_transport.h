@@ -32,6 +32,10 @@ public:
   // Gathers replies of clients in aidmask into 15 x 1024-byte slots; returns
   // the mask of clients that answered.
   virtual u16  recv_replies(u8* data, u64 timestamp, u16 aidmask) = 0;
+  // MP client: the time, on the MP host's clock, before which the host has promised to send nothing more,
+  // every frame it sent before the promise being in and taken; 0 = no promise (every transport but one
+  // that carries them). The client then runs on to it instead of stopping for the host's next frame.
+  virtual u64  host_horizon() { return 0; }
 };
 
 class NetDriver {

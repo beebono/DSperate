@@ -19,6 +19,7 @@ void pump(LanMp& a, LanMp& b, int rounds = 6) { for (int i = 0; i < rounds; ++i)
 int main() {
   LanMp host, guest;
   CHECK(host.ok() && guest.ok());
+  host.set_horizon(true); guest.set_horizon(true);
   // A guest started before its host: the frame loop's pauses and polls while the join is in flight are not
   // the session's, and must leave the join's ENet events to step_join.
   CHECK(guest.begin_join("guest", "127.0.0.1"));
@@ -94,6 +95,28 @@ int main() {
   nap(10);
   host.send_cmd(cmd, 6, 3000);
   CHECK(host.recv_replies(replies, 3000, 1 << 1) == 0);
+
+  // The horizon. Nothing is promised inside a CMD's reply window, nor before the consoles said hello; after
+  // the ACK's run-ahead the host promises its clock, and the guest takes the promise only once it holds
+  // every frame the host sent before it.
+  CHECK(guest.host_horizon() == 0);                 // the last CMD (3000) is still open: no ACK yet
+  host.send_horizon(3100); pump(host, guest);
+  CHECK(host.horizons_sent() == 0 && guest.host_horizon() == 0);
+  const u8 ack[4] = {50, 0, 0, 0};                  // run-ahead 50 us
+  host.send_ack(ack, 4, 3010); nap(5);
+  host.send_horizon(3040); CHECK(host.horizons_sent() == 0);   // inside the run-ahead (3060): nothing to add
+  host.send_horizon(3600); CHECK(host.horizons_sent() == 1);
+  nap(5);
+  CHECK(guest.host_horizon() == 0);                 // the CMD and the ACK are queued: the core takes them first
+  while (guest.peek_host_packet(buf, &ts) > 0) {}
+  CHECK(guest.host_horizon() == 3600);
+  host.send_horizon(3700); CHECK(host.horizons_sent() == 1);   // under half a millisecond since the last
+  host.send_horizon(4200); nap(5);
+  CHECK(guest.host_horizon() == 4200);
+  host.send_packet(early, 4, 4300); host.send_horizon(5000); nap(5);
+  CHECK(guest.host_horizon() == 0);                 // a frame is in the queue
+  CHECK(guest.recv_packet(buf, &ts) == 4 && guest.host_horizon() == 5000);
+  CHECK(guest.horizons_used() == 3);
 
   // The pause between slices: its whole length with nothing coming, cut short by a CMD.
   while (guest.peek_host_packet(buf, &ts) > 0) {}

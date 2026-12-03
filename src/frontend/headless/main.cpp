@@ -862,6 +862,7 @@ int main(int argc, char** argv) {
   if (lan_host || lan_join || netplay) {
     lan = std::make_unique<ds::net::LanMp>();
     if (!lan->ok()) { std::fprintf(stderr, "lan: %s\n", lan->error().c_str()); return 1; }
+    if (const char* hz = std::getenv("DS_LAN_HORIZON")) lan->set_horizon(std::atoi(hz) != 0);
     bool up;
     if (netplay) {
       const auto role = lan->start_auto(lan_name, 2500, lan_players);
@@ -973,6 +974,7 @@ int main(int argc, char** argv) {
       constexpr ds::u64 slice = ds::ARM9_CLOCK_HZ / 1000;
       constexpr int slices = static_cast<int>(ds::CYCLES_PER_FRAME / slice) + 1;
       for (int k = 1; !nds.run_frame_slice(slice); ++k) {
+        if (lan->horizon_on()) lan->send_horizon(nds.io.wifi.mp_host_us());
         const auto due = frame_end - std::chrono::microseconds(static_cast<long long>(16700.0 * (slices - k) / slices));
         const double ms = std::chrono::duration<double, std::milli>(due - std::chrono::steady_clock::now()).count();
         if (ms > 0 && !nds.io.wifi.mp_peer_waiting() && !lan->host_frame_queued()) lan->idle_wait(ms);   // as the SDL frontend's
