@@ -4686,9 +4686,9 @@ sdl_ready:
       const Uint32 now_tick = SDL_GetTicks();
       if (last_tick) {
         const Uint32 wall = now_tick - last_tick;
-        VLOG("lan pacing: 600 frames in %ums (%.1f fps), %u waits, %.1f ms waiting, %u timeouts (max %.1f ms so far), radios %04x\n",
+        VLOG("lan pacing: 600 frames in %ums (%.1f fps), %u waits, %.1f ms waiting, %u timeouts (max %.1f ms so far), radios %04x; so far %u stale frames dropped, %u regular kept in a reply round, %u unsent with no radio on\n",
              wall, wall ? 600000.0 / wall : 0.0, lan->wait_count() - last_n, lan->wait_total_ms() - last_ms,
-             lan->wait_timeouts() - last_to, lan->wait_max_ms(), lan->connected_mask());
+             lan->wait_timeouts() - last_to, lan->wait_max_ms(), lan->connected_mask(), lan->stale_drops(), lan->frames_kept(), lan->frames_unsent());
       }
       last_tick = now_tick;
       last_n = lan->wait_count(); last_ms = lan->wait_total_ms(); last_to = lan->wait_timeouts();

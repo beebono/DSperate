@@ -87,6 +87,10 @@ public:
   double wait_total_ms() const { return wait_total_ms_; }
   double wait_max_ms() const { return wait_max_ms_; }
   unsigned wait_timeouts() const { return wait_timeouts_; }   // waits that ran the whole recv timeout
+  unsigned stale_drops() const { return stale_drops_; }       // queued frames dropped as older than the stale window
+  unsigned frames_kept() const { return kept_; }              // regular frames that came during a reply round, kept
+  unsigned frames_unsent() const { return unsent_; }          // MP frames with no radio on to hear them
+  u32 stale_ms() const { return stale_ms_; }
   // The bound on one reply/host-packet wait, in milliseconds (clamped to 5..250).
   static constexpr int kDefaultRecvTimeoutMs = 25;
   void set_recv_timeout_ms(int ms);
@@ -141,7 +145,11 @@ private:
   // suits a wired LAN; a Wi-Fi access point's jitter can exceed it often, and
   // every miss is a dropped MP exchange the game may give up on.
   int recv_timeout_ms_ = kDefaultRecvTimeoutMs;
-  static constexpr u32 STALE_MS = 128;   // stale-packet window; melonDS uses 16
+  // Stale-packet window (melonDS uses 16). A queued frame stays usable for as long as its sender may still
+  // be waiting on the answer, so the window follows the wait: set_recv_timeout_ms.
+  static constexpr u32 kMinStaleMs = 128;
+  u32 stale_ms_ = kMinStaleMs;
+  unsigned stale_drops_ = 0, kept_ = 0, unsent_ = 0;
   int last_host_id_ = -1;
   _ENetPeer* last_host_peer_ = nullptr;
   std::queue<_ENetPacket*> rx_;

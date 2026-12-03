@@ -1130,7 +1130,7 @@ int main(int argc, char** argv) {
   if (ds::prof::enabled && jit) ds::jit::report(stderr);
 #endif
 #if DSPERATE_NET
-  if (lan) std::fprintf(stderr, "lan: reply/host waits %u, total %.1f ms, max %.1f ms, timeouts %u\n", lan->wait_count(), lan->wait_total_ms(), lan->wait_max_ms(), lan->wait_timeouts());
+  if (lan) std::fprintf(stderr, "lan: reply/host waits %u, total %.1f ms, max %.1f ms, timeouts %u; stale frames dropped %u, regular kept in a reply round %u, unsent with no radio on %u\n", lan->wait_count(), lan->wait_total_ms(), lan->wait_max_ms(), lan->wait_timeouts(), lan->stale_drops(), lan->frames_kept(), lan->frames_unsent());
 #endif
   ds::interp::census_report(nds.frame_count);
   if (std::getenv("DS_STATE_DUMP")) {

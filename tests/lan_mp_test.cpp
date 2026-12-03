@@ -48,6 +48,7 @@ int main() {
   guest.begin();
   pump(host, guest);
   CHECK(guest.recv_packet(buf, &ts) == 0);
+  CHECK(host.frames_unsent() == 1);
   CHECK((host.connected_mask() & 3) == 3 && (guest.connected_mask() & 3) == 3);
 
   // Several frames sent in a row are all there after one poll.
@@ -73,8 +74,12 @@ int main() {
   CHECK(host.wait_timeouts() == timeouts);
   CHECK(host.recv_packet(buf, &ts) == 3);
   CHECK(std::memcmp(buf, regular, 3) == 0 && ts == 1001);
+  CHECK(host.frames_kept() == 1);
 
   // No reply: the round ends within its one budget, and says it ran out.
+  host.set_recv_timeout_ms(20);
+  CHECK(host.stale_ms() == 128);
+  host.set_recv_timeout_ms(200); CHECK(host.stale_ms() == 300);
   host.set_recv_timeout_ms(20);
   host.send_cmd(cmd, 6, 2000);
   const auto t0 = std::chrono::steady_clock::now();

@@ -75,7 +75,7 @@ static void no_throttle(ENetPeer* peer) {
   if (peer) enet_peer_throttle_configure(peer, ENET_PEER_PACKET_THROTTLE_INTERVAL, ENET_PEER_PACKET_THROTTLE_SCALE, 0);
 }
 
-void LanMp::set_recv_timeout_ms(int ms) { recv_timeout_ms_ = std::clamp(ms, 5, 250); }
+void LanMp::set_recv_timeout_ms(int ms) { recv_timeout_ms_ = std::clamp(ms, 5, 250); stale_ms_ = std::max<u32>(kMinStaleMs, static_cast<u32>(recv_timeout_ms_) + 100); }
 
 LanMp::~LanMp() {
   cancel_join();
@@ -450,7 +450,7 @@ void LanMp::process_lan(int type, int wait_ms) {
     auto* h = reinterpret_cast<MpPacketHeader*>(pkt->data);
     const u32 packettime = h->magic;   // overwritten with the receive time on arrival
     // Bounds the backlog rather than dropping on real-time lag.
-    if (packettime > time_last || packettime < time_last - STALE_MS) { rx_.pop(); enet_packet_destroy(pkt); continue; }
+    if (packettime > time_last || time_last - packettime > stale_ms_) { stale_drops_++; rx_.pop(); enet_packet_destroy(pkt); continue; }
     if (type == 2) return;
     if (type == 1) {
       if (h->type == 0) return;
@@ -593,7 +593,7 @@ int LanMp::send_generic(u32 type, const u8* data, int len, u64 timestamp) {
       if (i == me_.id || !peers_[i] || !(connected_mask_ & (1 << i))) continue;
       if (enet_peer_send(peers_[i], Chan_MP, pkt) == 0) sent = true;
     }
-    if (!sent) { enet_packet_destroy(pkt); return len; }
+    if (!sent) { unsent_++; enet_packet_destroy(pkt); return len; }
   }
   enet_host_flush(host_);
   return len;
@@ -676,7 +676,7 @@ u16 LanMp::recv_replies(u8* packets, u64 timestamp, u16 aidmask) {
     ENetPacket* pkt = rx_.front(); rx_.pop();
     auto* h = reinterpret_cast<MpPacketHeader*>(pkt->data);
     const u32 kind = h->type & 0xFFFF;
-    if (kind == 0) { keep.push_back(pkt); continue; }
+    if (kind == 0) { keep.push_back(pkt); kept_++; continue; }
     if (kind != 2 || h->timestamp + 32 < timestamp) { enet_packet_destroy(pkt); continue; }   // not a reply, or one to an earlier CMD
     u32 len = h->length;
     if (len) {
