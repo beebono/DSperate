@@ -71,7 +71,7 @@ constexpr u32 S_DRAWN = 0x80, S_MASK = 0x40, S_T = 0x20, S_CODE = 0x1F;
 // Edge marking's word, a byte a field so a pass can write the depth alone: r the polygon id (bits 0-5), its fog bit (6)
 // and "a pixel of the polygon's edge" (7); g, b, a the DS depth >> 1, low byte first (lean.frag o_id, lean_mark.frag).
 constexpr VkFormat kIdFormat = VK_FORMAT_R8G8B8A8_UINT;
-enum Pipe : u32 { P_OPAQUE = 0, P_TRANS_A, P_TRANS_B, P_TRANS_A_DW, P_TRANS_B_DW, P_MASK, P_SHADOW, P_SHADOW_PREP, P_MASK_CLEAR, P_OPAQUE_EARLY, P_TRANS_OPQ, P_TRANS_ONE, P_TRANS_ONE_DW, P_TRANS_KEEP, P_TRANS_KEEP_DW, P_COUNT };   // KEEP: the one-pass stage keeping the pixels of alpha 31 (Impl::fold)
+enum Pipe : u32 { P_OPAQUE = 0, P_TRANS_A, P_TRANS_B, P_TRANS_A_DW, P_TRANS_B_DW, P_MASK, P_SHADOW, P_SHADOW_PREP, P_MASK_CLEAR, P_OPAQUE_EARLY, P_TRANS_OPQ, P_TRANS_ONE, P_TRANS_ONE_DW, P_TRANS_KEEP, P_TRANS_KEEP_DW, P_TRANS_ONE_ND, P_TRANS_ONE_DW_ND, P_SHADOW_ND, P_COUNT };   // KEEP: the one-pass stage keeping the pixels of alpha 31 (Impl::fold)
 }
 
 struct Lean::Impl {
@@ -176,6 +176,11 @@ struct Lean::Impl {
   // has it). The draw covers the 8x8-pixel tiles such polygons reach in place of the frame. DS_LEAN_FOG_TILES=0:
   // the whole frame.
   bool fog_tiles = true;
+  // The one-pass translucent stage and the shadow's without discards, tests first (lean.frag DS_NODISCARD), for the
+  // polygons that discard nothing: P_TRANS_ONE_ND, P_TRANS_ONE_DW_ND and P_SHADOW_ND, where the tile is the record
+  // and the shader blends as the DS does. DS_LEAN_NODISCARD=1 or 2: on (see where it is read).
+  bool nodiscard = false, nodiscard_trans = false;   // _trans: the translucent runs too (DS_LEAN_NODISCARD=2), not the shadows alone
+  VkShaderModule mod_frag_fetch_nd = VK_NULL_HANDLE;
   VkPipelineLayout layout_mark = VK_NULL_HANDLE;
   VkDescriptorSetLayout dsl_mark = VK_NULL_HANDLE;
   VkDescriptorPool pool_mark = VK_NULL_HANDLE;
@@ -333,6 +338,7 @@ struct Lean::Impl {
     if (fb_blk) a.vkDestroyFramebuffer(vk->dev, fb_blk, nullptr);
     if (rp_blk) a.vkDestroyRenderPass(vk->dev, rp_blk, nullptr);
     if (mod_blk) a.vkDestroyShaderModule(vk->dev, mod_blk, nullptr);
+    if (mod_frag_fetch_nd) a.vkDestroyShaderModule(vk->dev, mod_frag_fetch_nd, nullptr);
     if (mod_mark_tile) a.vkDestroyShaderModule(vk->dev, mod_mark_tile, nullptr);
     for (VkFramebuffer f : fb_mark) if (f) a.vkDestroyFramebuffer(vk->dev, f, nullptr);
     for (VkImageView v : resn) if (v) a.vkDestroyImageView(vk->dev, v, nullptr);
@@ -488,6 +494,11 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
   { const char* e = std::getenv("DS_LEAN_NULLFRAG"); d.null_frag = e ? std::atoi(e) != 0 : dev.limits().vendor_id == 0x1010u; }
   if (d.null_frag && !shader(shader_lean_null(), &d.mod_null)) return fail("lean shaders rejected by the driver");
   d.raw = d.direct && d.fetch == 2 && !d.msaa;
+  // Off unless asked for (1: the shadows; 2: the translucent runs too). On the Mali-G52 the pipelines' mere
+  // existence costs every frame of the pass 0.15-0.36 ms, drawn or not, against 0.5-1.0 ms saved in a frame with
+  // Spirit Tracks' shadow volumes; and a translucent run that the tests refuse nothing of is slower with them
+  // first (SM64 DS's fade: +1.3 ms).
+  { const char* e = std::getenv("DS_LEAN_NODISCARD"); d.nodiscard = d.raw && e && std::atoi(e) != 0 && shader(shader_lean_frag_fetch_nd(), &d.mod_frag_fetch_nd); d.nodiscard_trans = d.nodiscard && std::atoi(e) == 2; }
   d.fold = d.raw;
   if (d.fetch && !shader(shader_lean_frag_fetch(d.fetch == 2), &d.mod_frag_fetch)) return fail("lean fetch shader rejected by the driver");
   if (d.direct && !shader(shader_lean_fog(), &d.mod_fog)) return fail("lean fog shader rejected by the driver");
@@ -994,12 +1005,15 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
     st[0].sType = st[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     // The mask clear is a full-screen triangle; it and the shadow prep touch the stencil only (no fragment stage).
     st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = kind == P_MASK_CLEAR ? d.mod_fs : d.mod_vert; st[0].pName = "main";
+    // The stages without discards: the same pipelines with the other fragment stage, where there is one.
+    const bool nd = kind == P_TRANS_ONE_ND || kind == P_TRANS_ONE_DW_ND || kind == P_SHADOW_ND;
+    if (nd) { if (!d.nodiscard) { *out = VK_NULL_HANDLE; return true; } kind = kind == P_TRANS_ONE_ND ? P_TRANS_ONE : kind == P_TRANS_ONE_DW_ND ? P_TRANS_ONE_DW : P_SHADOW; }
     const bool trans_pass = kind == P_TRANS_A || kind == P_TRANS_B || kind == P_TRANS_A_DW || kind == P_TRANS_B_DW;
     const bool keep = kind == P_TRANS_KEEP || kind == P_TRANS_KEEP_DW;
     const bool one = kind == P_TRANS_ONE || kind == P_TRANS_ONE_DW || keep;
     if ((one && !d.fetch) || (keep && !d.fold)) { *out = VK_NULL_HANDLE; return true; }
     const bool shadow_one = d.raw && kind == P_SHADOW;   // the shadow blended by the shader (Impl::raw)
-    st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = kind == P_OPAQUE_EARLY ? d.mod_frag_early : kind == P_TRANS_OPQ ? d.mod_frag_opq : (one || shadow_one) ? d.mod_frag_fetch : trans_pass ? d.mod_frag_trans : d.mod_frag; st[1].pName = "main";
+    st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = kind == P_OPAQUE_EARLY ? d.mod_frag_early : kind == P_TRANS_OPQ ? d.mod_frag_opq : (one || shadow_one) ? (nd ? d.mod_frag_fetch_nd : d.mod_frag_fetch) : trans_pass ? d.mod_frag_trans : d.mod_frag; st[1].pName = "main";
     // The set's constants and constant_id 8, ds_wdepth: the pipeline's depth mode (lean.frag's id word).
     const VkSpecializationInfo& base_si = (shadow_one || keep) ? d.shadow_si[(toon ? 2 : 0) + (nm ? 1 : 0)] : d.draw_si[(toon ? 2 : 0) + (nm ? 1 : 0)];
     VkBool32 sc7[7]; std::memcpy(sc7, base_si.pData, 6 * sizeof(VkBool32)); sc7[6] = wbuf ? VK_TRUE : VK_FALSE;
@@ -1424,6 +1438,20 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
     rec();
     if (q) a.vkCmdEndQuery(cb, d.occ_pool, slot * Impl::kOccMax + nocc++);
   };
+  // Whether the one-pass stage would discard none of this polygon's pixels (Impl::nodiscard). Its alpha is the
+  // polygon's own where there is no texture or it is a decal (lean.frag), else ((texel + 1) * (polygon + 1) - 1) >> 5,
+  // least for the least texel, which is 1 or more when the polygon's range reaches no texel of alpha 0 (no
+  // DS_PF_TEX_ALPHA). Above the test's reference: the test discards nothing. And nothing at 31 (DS_PF_A31_NONE),
+  // which the translucent stage leaves to the opaque pass; a shadow keeps those.
+  auto no_discard = [&](const GpuPoly& q, bool is_shadow) {
+    const u32 pa = (q.attr >> 16) & 0x1Fu;
+    if (pa == 0u) return false;
+    const bool own = !(q.flags & DS_PF_TEXTURED) || ((q.attr >> 4) & 1u) != 0u;
+    if (!own && (q.flags & DS_PF_TEX_ALPHA)) return false;
+    const u32 least = own ? pa : (2u * (pa + 1u) - 1u) >> 5;
+    if (least <= f.alpha_ref) return false;
+    return is_shadow || (q.flags & DS_PF_A31_NONE) != 0u;
+  };
   GpuPoly* const out_p = static_cast<GpuPoly*>(d.polys[slot].ptr);
   auto draw = [&](u32 kind, u32 first, u32 count) {
     const u32 vc = fan_vertices(kind <= 1 ? out_p : gp, first, count, true);   // the draw's largest fan (B7, lean_runs.h)
@@ -1544,7 +1572,12 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
     } else if (shadow) {
       static const bool no_prep = std::getenv("DS_LEAN_NOPREP") != nullptr;   // debug
       if (!no_prep) { use(pipes[P_SHADOW_PREP]); a.vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, c); draw(5, i, n); }
-      use(pipes[P_SHADOW]); a.vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, S_T | c); draw(6, i, n);
+      a.vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, S_T | c);
+      for (u32 k = i; k < j;) {   // in the run's order, each stretch with the stage it can take
+        const bool e0 = pipes[P_SHADOW_ND] && no_discard(gp[k], true);
+        u32 e = k + 1; while (e < j && (pipes[P_SHADOW_ND] && no_discard(gp[e], true)) == e0) ++e;
+        use(pipes[e0 ? P_SHADOW_ND : P_SHADOW]); draw(6, k, e - k); k = e;
+      }
     } else if (trans) {
       // The run's alpha-31 pixels first, as opaque (depth written, no
       // translucent flag), then the rest. Only polygons of alpha 31 can have
@@ -1561,7 +1594,15 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
         // Folded: the stage that keeps the pixels of alpha 31, for a run with a polygon that can have one and others (the
         // plain stage elsewhere: with the constant set, the G52 ran it 5% slower on runs it changes nothing for).
         const bool keep = d.fold && std::any_of(gp + i, gp + j, [](const GpuPoly& q) { return ((q.attr >> 16) & 0x1Fu) == 31u && (q.flags & (DS_PF_A31_NONE | DS_PF_A31_ALL)) == 0u; });
-        use(pipes[keep ? (dw ? P_TRANS_KEEP_DW : P_TRANS_KEEP) : (dw ? P_TRANS_ONE_DW : P_TRANS_ONE)]); a.vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, S_DRAWN | S_T | c); for (u32 r = 0; r < npart; ++r) draw(4, lo[r], cnt[r]); }   // A and B in one pass, the shader blending
+        a.vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, S_DRAWN | S_T | c);
+        const VkPipeline plain = pipes[keep ? (dw ? P_TRANS_KEEP_DW : P_TRANS_KEEP) : (dw ? P_TRANS_ONE_DW : P_TRANS_ONE)], ndp = (keep || !d.nodiscard_trans) ? VK_NULL_HANDLE : pipes[dw ? P_TRANS_ONE_DW_ND : P_TRANS_ONE_ND];
+        for (u32 r = 0; r < npart; ++r)
+          for (u32 k = lo[r], end = lo[r] + cnt[r]; k < end;) {   // in the run's order, each stretch with the stage it can take (Impl::nodiscard)
+            const bool e0 = ndp && no_discard(gp[k], false);
+            u32 e = k + 1; while (e < end && (ndp && no_discard(gp[e], false)) == e0) ++e;
+            use(e0 ? ndp : plain); draw(4, k, e - k); k = e;
+          }
+      }   // A and B in one pass, the shader blending
       else {
         // No pass A in a frame whose rear plane has alpha: every pixel is drawn from the clear on. (The fold in these two
         // passes, tried for Impl::mshw: nothing gained on the G52, and GS: Dark Dawn's name screen with pale frames.)

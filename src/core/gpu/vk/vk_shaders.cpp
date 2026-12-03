@@ -29,6 +29,7 @@ DS_INCBIN(ds_vk_lean_frag_opq, "lean_frag_opq.spv");
 DS_INCBIN(ds_vk_lean_frag_trans, "lean_frag_trans.spv");
 DS_INCBIN(ds_vk_lean_frag_fetch, "lean_frag_fetch.spv");
 DS_INCBIN(ds_vk_lean_frag_fetch_ds, "lean_frag_fetch_ds.spv");
+DS_INCBIN(ds_vk_lean_frag_fetch_ds_nd, "lean_frag_fetch_ds_nd.spv");
 DS_INCBIN(ds_vk_lean_resolve, "lean_resolve_frag.spv");
 DS_INCBIN(ds_vk_lean_resolve_1x, "lean_resolve_1x_frag.spv");
 DS_INCBIN(ds_vk_lean_fog, "lean_fog_frag.spv");
@@ -72,6 +73,7 @@ Spirv shader_lean_frag_early() { return pick("lean_frag_early.spv", ds_vk_lean_f
 Spirv shader_lean_frag_fetch(bool ds_blend) {
   return ds_blend ? pick("lean_frag_fetch_ds.spv", ds_vk_lean_frag_fetch_ds_data, ds_vk_lean_frag_fetch_ds_end) : pick("lean_frag_fetch.spv", ds_vk_lean_frag_fetch_data, ds_vk_lean_frag_fetch_end);
 }
+Spirv shader_lean_frag_fetch_nd() { return pick("lean_frag_fetch_ds_nd.spv", ds_vk_lean_frag_fetch_ds_nd_data, ds_vk_lean_frag_fetch_ds_nd_end); }
 Spirv shader_lean_resolve_1x() { return pick("lean_resolve_1x_frag.spv", ds_vk_lean_resolve_1x_data, ds_vk_lean_resolve_1x_end); }
 Spirv shader_lean_mark() { return pick("lean_mark_frag.spv", ds_vk_lean_mark_data, ds_vk_lean_mark_end); }
 Spirv shader_lean_blk() { return pick("lean_blk_frag.spv", ds_vk_lean_blk_data, ds_vk_lean_blk_end); }

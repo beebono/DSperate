@@ -39,6 +39,13 @@ layout(location = 2) out uvec4 o_id;   // r: id, fog bit << 6, edge << 7; g, b, 
 // discard, so the depth test runs before shading and overdraw costs nothing.
 layout(early_fragment_tests) in;
 #endif
+#ifdef DS_NODISCARD
+// The one-pass translucent stage for the polygons none of whose pixels it would discard (vk_lean.cpp, Impl::nodiscard:
+// every alpha above the test's reference, none at 31 unless those are kept): without the discards the stencil and
+// depth tests may run first, and the pixels they refuse (a shadow outside its mask, a sprite behind the scene or
+// over one of its own code) are never shaded. With a discard in the stage the driver tests after it.
+layout(early_fragment_tests) in;
+#endif
 #ifdef DS_FETCH
 // The tile's colour (subpass 0 reads its own attachment in rasterisation order, VK_EXT_rasterization_order_attachment_access).
 layout(input_attachment_index = 0, set = 1, binding = 3) uniform subpassInput fb_col;
@@ -90,7 +97,7 @@ void main() {
     tc = t5 * 2.0 + step(0.5, t5);   // 5 bits to 6: doubled, + 1 unless 0
   }
   DS_MP uint alpha = (!textured || (blendmode & 1u) != 0u) ? polyalpha : ((ta + 1u) * (polyalpha + 1u) - 1u) >> 5;
-#ifndef DS_EARLY
+#if !defined(DS_EARLY) && !defined(DS_NODISCARD)
   if (alpha <= pc.f.alpha_ref) discard;
   // A translucent polygon's pixels are opaque where their alpha is 31 and translucent elsewhere: DS_ALPHA_SEL 1
   // keeps the opaque pixels, 2 the translucent ones.
