@@ -92,6 +92,12 @@ public:
   void set_recv_timeout_ms(int ms);
   int recv_timeout_ms() const { return recv_timeout_ms_; }
   u16 connected_mask() const { return connected_mask_; }   // players whose radio is on, by id
+  // The pause between two slices of a session's frame. A blind sleep leaves a CMD or ACK that lands in it
+  // waiting out the rest while its sender stands blocked on us; this one sleeps on the ENet socket and
+  // returns true as soon as a host frame (CMD or ACK) is queued for the core, else after `ms`.
+  // host_frame_queued(): one is there already. Scheduling only: what the core receives is unchanged.
+  bool idle_wait(double ms);
+  bool host_frame_queued() const;
 
   // MpTransport
   void begin() override;

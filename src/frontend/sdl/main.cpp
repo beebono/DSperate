@@ -4730,7 +4730,9 @@ sdl_ready:
       for (int k = 1; !nds.run_frame_slice(slice); ++k) {
         const Uint64 due = frame_end - static_cast<Uint64>(frame_ns * ticks_per_ns * (slices - k) / slices);
         const Uint64 now = SDL_GetPerformanceCounter();
-        if (due > now) { const double ms = (due - now) / (ticks_per_ns * 1e6); if (ms >= 0.5) SDL_Delay(static_cast<Uint32>(ms)); }
+        // The pause sleeps on the session's socket, so a host frame ends it, and there is none while a peer
+        // waits on this console's emulation (LanMp::idle_wait, Wifi::mp_peer_waiting).
+        if (due > now) { const double ms = (due - now) / (ticks_per_ns * 1e6); if (ms >= 0.5 && !nds.io.wifi.mp_peer_waiting() && !lan->host_frame_queued()) lan->idle_wait(ms); }
       }
     } else
 #endif

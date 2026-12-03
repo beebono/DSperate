@@ -19,10 +19,19 @@ void pump(LanMp& a, LanMp& b, int rounds = 6) { for (int i = 0; i < rounds; ++i)
 int main() {
   LanMp host, guest;
   CHECK(host.ok() && guest.ok());
-  if (!host.start_host("host", 4)) { std::fprintf(stderr, "lan_mp: port 7064 is taken here, skipped (%s)\n", host.error().c_str()); return 0; }
+  // A guest started before its host: the frame loop's pauses and polls while the join is in flight are not
+  // the session's, and must leave the join's ENet events to step_join.
   CHECK(guest.begin_join("guest", "127.0.0.1"));
+  for (int i = 0; i < 20; ++i) { CHECK(guest.step_join(0) == 0); guest.process(); CHECK(!guest.idle_wait(2)); CHECK(!guest.host_frame_queued()); }
+  if (!host.start_host("host", 4)) { std::fprintf(stderr, "lan_mp: port 7064 is taken here, skipped (%s)\n", host.error().c_str()); return 0; }
   int joined = 0;
-  for (int i = 0; i < 500 && joined == 0; ++i) { host.process(); joined = guest.step_join(2); }
+  for (int i = 0; i < 3000 && joined == 0; ++i) {
+    host.process();
+    if (!guest.joining()) { CHECK(guest.begin_join("guest", "127.0.0.1")); continue; }
+    joined = guest.step_join(0);
+    if (joined < 0) joined = 0;   // that attempt timed out: the next begins
+    guest.process(); guest.idle_wait(2);
+  }
   CHECK(joined == 1);
   CHECK(guest.my_id() == 1);
   pump(host, guest);
@@ -80,6 +89,19 @@ int main() {
   nap(10);
   host.send_cmd(cmd, 6, 3000);
   CHECK(host.recv_replies(replies, 3000, 1 << 1) == 0);
+
+  // The pause between slices: its whole length with nothing coming, cut short by a CMD.
+  while (guest.peek_host_packet(buf, &ts) > 0) {}
+  const auto p0 = std::chrono::steady_clock::now();
+  CHECK(!guest.idle_wait(20));
+  CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - p0).count() >= 19);
+  std::thread late([&] { nap(10); host.send_cmd(cmd, 6, 3500); });
+  const auto p1 = std::chrono::steady_clock::now();
+  CHECK(guest.idle_wait(500));
+  CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - p1).count() < 200);
+  late.join();
+  CHECK(guest.host_frame_queued());
+  CHECK(guest.peek_host_packet(buf, &ts) == 6 && ts == 3500);
 
   // The guest's radio goes off: nothing is owed, so a round does not wait.
   guest.end();

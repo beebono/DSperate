@@ -54,6 +54,14 @@ public:
   // In a local-wireless exchange now, as host (armed beacon slot) or client
   // (has an association). Distinguishes Download Play from a Slot-1 launch.
   bool mp_active() const { return is_mp_ || is_mp_client_; }
+  // A peer is blocked on this console's emulation right now. As an MP client: a host frame is taken and not
+  // yet received in full (its timestamp still ahead, or receiving), and a CMD's reply goes out at its end.
+  // As the MP host: the replies are in (the CMD slot is in its reply window) and the ACK the clients wait
+  // for is not out. A frontend that paces a session's frame in slices does not pause while this holds.
+  bool mp_peer_waiting() const {
+    if (is_mp_client_ && (rx_timestamp_ != 0 || (com_status_ & 1))) return true;
+    return (com_status_ & 2) && tx_cur_slot_ == 1 && tx_slots_[1].cur_phase == 2;
+  }
   void trace_frame(int frame);
   const u8* mac() const { return reinterpret_cast<const u8*>(&io_[W_MACAddr0 / 2]); }
   const u8* bssid() const { return reinterpret_cast<const u8*>(&io_[W_BSSID0 / 2]); }

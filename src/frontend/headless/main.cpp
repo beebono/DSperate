@@ -972,8 +972,11 @@ int main(int argc, char** argv) {
       const auto frame_end = pace_start + std::chrono::microseconds(static_cast<long long>((i + 1) * 1000000.0 / 59.8261));
       constexpr ds::u64 slice = ds::ARM9_CLOCK_HZ / 1000;
       constexpr int slices = static_cast<int>(ds::CYCLES_PER_FRAME / slice) + 1;
-      for (int k = 1; !nds.run_frame_slice(slice); ++k)
-        std::this_thread::sleep_until(frame_end - std::chrono::microseconds(static_cast<long long>(16700.0 * (slices - k) / slices)));
+      for (int k = 1; !nds.run_frame_slice(slice); ++k) {
+        const auto due = frame_end - std::chrono::microseconds(static_cast<long long>(16700.0 * (slices - k) / slices));
+        const double ms = std::chrono::duration<double, std::milli>(due - std::chrono::steady_clock::now()).count();
+        if (ms > 0 && !nds.io.wifi.mp_peer_waiting() && !lan->host_frame_queued()) lan->idle_wait(ms);   // as the SDL frontend's
+      }
     } else
 #endif
     nds.run_frame();

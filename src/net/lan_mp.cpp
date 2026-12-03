@@ -10,6 +10,9 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/select.h>
+#include <poll.h>
+#include <cerrno>
+#include <ctime>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <chrono>
@@ -529,6 +532,31 @@ void LanMp::process() {
       if (players_[i].status == PlayerStatus::None || i == me_.id || !peers_[i]) continue;
       players_[i].ping = peers_[i]->roundTripTime;
     }
+  }
+}
+
+// ---- the pause between slices (lan_mp.h; after Squirbie's handheld-link-cores patch, "hbmp") ----
+bool LanMp::host_frame_queued() const {
+  if (!active_ || rx_.empty()) return false;
+  const u32 kind = reinterpret_cast<const MpPacketHeader*>(rx_.front()->data)->type & 0xFFFF;
+  return kind == 1 || kind == 3;   // CMD or ACK: only an MP client receives these
+}
+
+bool LanMp::idle_wait(double ms) {
+  using clock = std::chrono::steady_clock;
+  const auto until = clock::now() + std::chrono::duration_cast<clock::duration>(std::chrono::duration<double, std::milli>(ms > 0 ? ms : 0));
+  // Not in a session (a join still in flight has an ENet host, and its events are step_join's): a plain sleep.
+  if (!host_ || !active_) { std::this_thread::sleep_until(until); return false; }
+  for (int n = 0;; ++n) {
+    process_lan(0);   // ENet's own traffic and every MP frame that has come, stamped as process() does
+    if (host_frame_queued()) return true;
+    const auto now = clock::now();
+    if (now >= until) return false;
+    if (n >= 64) { std::this_thread::sleep_until(until); return false; }   // a flood of other traffic: sleep it out
+    const long long left = std::chrono::duration_cast<std::chrono::nanoseconds>(until - now).count();
+    timespec ts{static_cast<time_t>(left / 1000000000LL), static_cast<long>(left % 1000000000LL)};
+    pollfd p{static_cast<int>(host_->socket), POLLIN, 0};
+    if (::ppoll(&p, 1, &ts, nullptr) < 0 && errno != EINTR) { std::this_thread::sleep_until(until); return false; }
   }
 }
 
