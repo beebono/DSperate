@@ -243,6 +243,8 @@ const char* kUsage =
     "  --stats-from N  leave the first N frames out of the frame statistics (DS_FRAME_STATS)\n"
     "  --record F      write the played inputs to F (one record per frame)\n"
     "  --replay F      play the inputs in F instead of the controls; quits at its end\n"
+    "  --replay-then-play  at the end of the --replay the controls take over instead of the run\n"
+    "                  ending (the save stays read-only and the clock frozen, as for the replay)\n"
     "  --rtc-host      run the clock from this machine even under --replay (INEXACT: a game\n"
     "                  that reads the date no longer replays the same, but the firmware's own\n"
     "                  menu needs a real clock to appear at all)\n"
@@ -1450,6 +1452,7 @@ static int run(int argc, char** argv) {
   const char *record = nullptr, *replay = nullptr, *save_arg = nullptr, *load_state = nullptr;
   bool clear_cache = false;
   bool rtc_host = false;              // --rtc-host: real clock even under replay
+  bool replay_then_play = false;      // --replay-then-play: the controls take over where the replay ends
   const char* lan_host = nullptr; const char* lan_join = nullptr; const char* lan_name = "DSperate"; bool netplay = false;
   bool lan_guest = false;             // net.mode = guest: join only, never host
   bool lan_name_set = false;          // --lan-name given, so nickname must not override it
@@ -1525,6 +1528,7 @@ static int run(int argc, char** argv) {
     else if (flag("--clear-cache")) clear_cache = true;
     else if (arg("--record")) record = argv[++i];
     else if (arg("--replay")) replay = argv[++i];
+    else if (flag("--replay-then-play")) replay_then_play = true;
     else if (arg("--save")) save_arg = argv[++i];
     else if (arg("--saves")) cli.set("paths.saves", argv[++i]);
     else if (arg("--gba-rom")) { cli.set("slot2.gba", argv[++i]); cli.set("slot2.ask", "false"); }
@@ -4494,8 +4498,14 @@ sdl_ready:
       in = ds::input::Frame{};
       in.lid = lid_was;   // hinge is console state, not an input
     }
+    if (log.reading() && !log.read(in)) {
+      if (!replay_then_play) break;   // the controls still quit; the log ends the run
+      // The scene is set up: from here it is played. Still a replay's run otherwise (read-only save, frozen
+      // clock, no state slots), so the next one starts the same.
+      std::fprintf(stderr, "replay: ended at frame %llu; the controls take over\n", static_cast<unsigned long long>(nds.frame_count));
+      log.close();
+    }
     if (log.reading()) {
-      if (!log.read(in)) break;   // the controls still quit; the log ends the run
       ds::input::apply(nds, in);
     } else {
       bool closed;
