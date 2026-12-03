@@ -458,6 +458,13 @@ void LanMp::process_lan(int type, int wait_ms) {
   int timeout = type != 2 ? 0 : wait_ms >= 0 ? wait_ms : recv_timeout_ms_;
   time_last = ms_now();
   ENetEvent ev;
+  // Every MP frame ENet holds is taken, not one a call: while its dispatch queue has frames already read,
+  // enet_host_service hands one back and returns without reading the socket, acknowledging or pinging, so a
+  // console that polled once a frame behind a backlog left ENet standing until the link timed out. Frames
+  // are stamped as they come off, so the stale window still drops what is old. Only the first frame is
+  // waited for. (Squirbie's handheld-link-cores patch, "hbguest2".)
+  constexpr int kDrainMax = 4096;
+  int taken = 0;
   while (enet_host_service(host_, &ev, static_cast<u32>(timeout)) > 0) {
     if (ev.type == ENET_EVENT_TYPE_RECEIVE && ev.channelID == Chan_MP) {
       auto* h = reinterpret_cast<MpPacketHeader*>(ev.packet->data);
@@ -471,12 +478,14 @@ void LanMp::process_lan(int type, int wait_ms) {
         h->magic = ms_now();
         ev.packet->userData = ev.peer;
         rx_.push(ev.packet);
-        return;
+        if (++taken >= kDrainMax) return;
+        timeout = 0;
+        continue;
       }
     } else {
       if (is_host_) process_host_event(ev); else process_client_event(ev);
     }
-    if (type == 2) {
+    if (type == 2 && !taken) {
       const u32 t = ms_now();
       if (t < time_last) return;
       timeout -= static_cast<int>(t - time_last);
@@ -547,7 +556,17 @@ int LanMp::send_generic(u32 type, const u8* data, int len, u64 timestamp) {
   std::memcpy(pkt->data, &h, sizeof h);
   if (len) std::memcpy(pkt->data + sizeof h, data, static_cast<size_t>(len));
   if ((type & 0xFFFF) == 2 && last_host_peer_) enet_peer_send(last_host_peer_, Chan_MP, pkt);
-  else enet_host_broadcast(host_, Chan_MP, pkt);
+  else {
+    // To the consoles whose radio is on, as on the air: one that said its radio is off (or has not said it
+    // is on yet) hears nothing. A host whose guest was booting a Download Play child polled it some 1,700
+    // times a second with nobody listening, and the flood cost the guest its link (Squirbie, "hbguest2").
+    bool sent = false;
+    for (int i = 0; i < 16; ++i) {
+      if (i == me_.id || !peers_[i] || !(connected_mask_ & (1 << i))) continue;
+      if (enet_peer_send(peers_[i], Chan_MP, pkt) == 0) sent = true;
+    }
+    if (!sent) { enet_packet_destroy(pkt); return len; }
+  }
   enet_host_flush(host_);
   return len;
 }
