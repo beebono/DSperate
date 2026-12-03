@@ -61,6 +61,16 @@ LanMp::LanMp() {
   if (enet_initialize() != 0) { err_ = "enet_initialize failed"; return; }
   inited_ = true;
 }
+// ENet drops unreliable packets at random once a peer's packet throttle falls below full scale
+// (enet_protocol_check_outgoing_commands), and lowers the throttle whenever a ping's round trip comes back
+// slower than its recent best. Every MP frame is unreliable, and a console services ENet between bursts of
+// emulation, so one slow frame was enough to cost CMDs, replies and ACKs. With a deceleration of zero the
+// throttle never falls; the command also sets the peer's side, whichever build it runs. After the
+// handheld-link-cores DSperate patch ("lanfix", Squirbie), which found the drops.
+static void no_throttle(ENetPeer* peer) {
+  if (peer) enet_peer_throttle_configure(peer, ENET_PEER_PACKET_THROTTLE_INTERVAL, ENET_PEER_PACKET_THROTTLE_SCALE, 0);
+}
+
 void LanMp::set_recv_timeout_ms(int ms) { recv_timeout_ms_ = std::clamp(ms, 5, 250); }
 
 LanMp::~LanMp() {
@@ -243,7 +253,7 @@ int LanMp::step_join(int wait_ms) {
       if (static_cast<int>(ms_now() - join_start_ms_) < kConnTimeoutMs) return 0;
       break;
     }
-    if (join_state_ == 0 && ev.type == ENET_EVENT_TYPE_CONNECT) { join_state_ = 1; continue; }
+    if (join_state_ == 0 && ev.type == ENET_EVENT_TYPE_CONNECT) { join_state_ = 1; no_throttle(ev.peer); continue; }
     if (join_state_ == 1 && ev.type == ENET_EVENT_TYPE_RECEIVE) {
       const u8* d = ev.packet->data;
       const bool init = ev.channelID == Chan_Cmd && ev.packet->dataLength == 11 && d[0] == Cmd_ClientInit &&
@@ -318,6 +328,7 @@ void LanMp::process_host_event(ENetEvent& ev) {
       num_players_++;
     }
     peers_[id] = ev.peer;
+    no_throttle(ev.peer);
     LAN_LOG("client %d connecting\n", id);
     break;
   }
@@ -376,6 +387,7 @@ void LanMp::process_client_event(ENetEvent& ev) {
     if (pid < 0) { enet_peer_disconnect(ev.peer, 0); break; }
     peers_[pid] = ev.peer;
     ev.peer->data = &players_[pid];
+    no_throttle(ev.peer);
     if (connected_mask_ & (1 << me_.id)) { const u8 c = Cmd_PlayerConnect; enet_peer_send(ev.peer, Chan_Cmd, enet_packet_create(&c, 1, ENET_PACKET_FLAG_RELIABLE)); }
     break;
   }
