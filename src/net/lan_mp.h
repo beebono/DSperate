@@ -113,7 +113,7 @@ private:
   void host_update_player_list();
   void process_host_event(_ENetEvent& ev);
   void process_client_event(_ENetEvent& ev);
-  void process_lan(int type);              // 0 = poll, 1 = drop stale non-regular, 2 = wait
+  void process_lan(int type, int wait_ms = -1);   // 0 = poll, 1 = drop stale non-regular, 2 = wait (wait_ms, or the whole timeout)
   int  send_generic(u32 type, const u8* data, int len, u64 timestamp);
   int  recv_generic(u8* data, bool block, u64* timestamp);
 

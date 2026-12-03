@@ -13,6 +13,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <chrono>
+#include <vector>
 #include <thread>
 #include <cstdio>
 #include <cstdlib>
@@ -434,11 +435,11 @@ void LanMp::process_client_event(ENetEvent& ev) {
   }
 }
 
-void LanMp::process_lan(int type) {
+void LanMp::process_lan(int type, int wait_ms) {
   if (!host_) return;
   struct WaitClock {
     LanMp& l; int type; std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-    ~WaitClock() { if (type != 2) return; const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); l.wait_count_++; l.wait_total_ms_ += ms; if (ms > l.wait_max_ms_) l.wait_max_ms_ = ms; if (ms >= l.recv_timeout_ms_ - 1) l.wait_timeouts_++; }
+    ~WaitClock() { if (type != 2) return; const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); l.wait_count_++; l.wait_total_ms_ += ms; if (ms > l.wait_max_ms_) l.wait_max_ms_ = ms; }
   } wait_clock{*this, type};
   u32 time_last = ms_now();
   while (!rx_.empty()) {
@@ -454,7 +455,7 @@ void LanMp::process_lan(int type) {
     }
     break;
   }
-  int timeout = type == 2 ? recv_timeout_ms_ : 0;
+  int timeout = type != 2 ? 0 : wait_ms >= 0 ? wait_ms : recv_timeout_ms_;
   time_last = ms_now();
   ENetEvent ev;
   while (enet_host_service(host_, &ev, static_cast<u32>(timeout)) > 0) {
@@ -554,7 +555,7 @@ int LanMp::send_generic(u32 type, const u8* data, int len, u64 timestamp) {
 int LanMp::recv_generic(u8* data, bool block, u64* timestamp) {
   if (!host_) return 0;
   process_lan(block ? 2 : 1);
-  if (rx_.empty()) return 0;
+  if (rx_.empty()) { if (block) wait_timeouts_++; return 0; }
   ENetPacket* pkt = rx_.front(); rx_.pop();
   auto* h = reinterpret_cast<MpPacketHeader*>(pkt->data);
   u32 len = h->length;
@@ -607,33 +608,47 @@ int LanMp::recv_host_packet(u8* data, u64* timestamp) {
   return recv_generic(data, true, timestamp);
 }
 
+// One budget of recv_timeout_ms_ for the whole round: a frame that is not a reply awaited does not start the
+// wait again, so a peer that keeps sending anything else cannot hold the emulation thread here. A regular
+// frame that comes during the wait is the core's to take at its own poll, and goes back to the head of the
+// queue; it used to be destroyed. (The round's shape after Squirbie's handheld-link-cores patch, "lanfix".)
 u16 LanMp::recv_replies(u8* packets, u64 timestamp, u16 aidmask) {
   if (!host_) return 0;
   u16 ret = 0;
   u16 seen = static_cast<u16>(1 << me_.id);
   if ((seen & connected_mask_) == connected_mask_) return 0;
-  // Each wait is bounded, and so is their sum: a peer that keeps sending
-  // anything but the replies awaited cannot hold the emulation thread here.
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4 * recv_timeout_ms_);
-  for (;;) {
-    if (std::chrono::steady_clock::now() >= deadline) return ret;
-    process_lan(2);
-    if (rx_.empty()) return ret;
+  const auto t0 = std::chrono::steady_clock::now();
+  std::vector<ENetPacket*> keep;
+  bool done = false;
+  for (int spent = 0;; ) {
+    if ((seen & connected_mask_) == connected_mask_) { done = true; break; }   // a peer that left or turned its radio off owes nothing
+    const int left = recv_timeout_ms_ - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
+    if (left <= 0 && ++spent > 32) break;   // past the budget: what has already arrived, no more waiting
+    process_lan(2, std::max(left, 0));
+    if (rx_.empty()) break;
     ENetPacket* pkt = rx_.front(); rx_.pop();
     auto* h = reinterpret_cast<MpPacketHeader*>(pkt->data);
-    const bool good = (h->type & 0xFFFF) == 2 && h->timestamp >= timestamp - 32;
-    if (good) {
-      u32 len = h->length;
-      if (len) {
-        if (len > 1024) len = 1024;
-        const u32 aid = h->type >> 16;
-        if (aid >= 1 && aid <= 15) { std::memcpy(&packets[(aid - 1) * 1024], pkt->data + sizeof(MpPacketHeader), len); ret |= static_cast<u16>(1 << aid); }
-      }
-      seen |= static_cast<u16>(1 << h->sender_id);
-      if ((seen & connected_mask_) == connected_mask_ || (ret & aidmask) == aidmask) { enet_packet_destroy(pkt); return ret; }
+    const u32 kind = h->type & 0xFFFF;
+    if (kind == 0) { keep.push_back(pkt); continue; }
+    if (kind != 2 || h->timestamp + 32 < timestamp) { enet_packet_destroy(pkt); continue; }   // not a reply, or one to an earlier CMD
+    u32 len = h->length;
+    if (len) {
+      if (len > 1024) len = 1024;
+      const u32 aid = h->type >> 16;
+      if (aid >= 1 && aid <= 15) { std::memcpy(&packets[(aid - 1) * 1024], pkt->data + sizeof(MpPacketHeader), len); ret |= static_cast<u16>(1 << aid); }
     }
+    seen |= static_cast<u16>(1 << h->sender_id);
     enet_packet_destroy(pkt);
+    if ((seen & connected_mask_) == connected_mask_ || (ret & aidmask) == aidmask) { done = true; break; }
   }
+  if (!keep.empty()) {   // back to the head, in arrival order
+    std::queue<ENetPacket*> q;
+    for (ENetPacket* p : keep) q.push(p);
+    while (!rx_.empty()) { q.push(rx_.front()); rx_.pop(); }
+    rx_.swap(q);
+  }
+  if (!done) wait_timeouts_++;
+  return ret;
 }
 
 } // namespace ds::net
