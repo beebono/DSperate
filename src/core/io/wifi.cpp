@@ -843,6 +843,12 @@ bool Wifi::check_rx(int type) {   // 0 = regular, 1 = MP replies, 2 = MP host fr
 
   const u16 frametype = framectl & 0x00FF;
   const bool macgood = (rx_buffer_[12 + 4] & 1) || mac_equal(&rx_buffer_[12 + 4], mac());
+  // With three or more consoles an MP client also hears other sessions (another parent's beacons). Their
+  // timestamps run on that parent's clock, not the one this client took when it associated: held "until
+  // its timestamp", such a frame can stall the client for seconds while its own host's CMDs go stale. A
+  // frame of another BSS is taken as it comes (Squirbie, "hbbss").
+  const u8* bss = bssid();
+  const bool foreign = is_mp_client_ && (bss[0] | bss[1] | bss[2] | bss[3] | bss[4] | bss[5]) && !mac_equal(&rx_buffer_[12 + 16], bss);
   // auth/assoc frames extend the post-beacon window for unsynced clients.
   if ((frametype == 0x00B0 || frametype == 0x0010 || frametype == 0x0000) && timestamp && macgood) {
     if (reg(W_BeaconCount2)) reg(W_BeaconCount2) += 10;
@@ -858,12 +864,12 @@ bool Wifi::check_rx(int type) {   // 0 = regular, 1 = MP replies, 2 = MP host fr
     }
     rx_timestamp_ = 0;
     start_rx();
-  } else if (frametype == 0x00C0 && timestamp && macgood && is_mp_client_) {
+  } else if (frametype == 0x00C0 && timestamp && macgood && is_mp_client_ && !foreign) {
     if (FILE* tf = wifi_trace_file()) std::fprintf(tf, "# deauth rx us %llX\n", (unsigned long long)us_timestamp_);
     is_mp_ = false; is_mp_client_ = false; next_sync_ = 0;
     rx_timestamp_ = 0;
     start_rx();
-  } else if (macgood && is_mp_client_) {
+  } else if (macgood && is_mp_client_ && !foreign) {
     // Client: hold until the frame's timestamp; next_sync_ bounds how far we may run.
     if (FILE* tf = wifi_trace_file()) std::fprintf(tf, "# hf via %d fc %04X len %d ts %llX us %llX\n", type, framectl, framelen, (unsigned long long)timestamp, (unsigned long long)us_timestamp_);
     rx_timestamp_ = std::max(timestamp, us_timestamp_);

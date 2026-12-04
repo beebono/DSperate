@@ -227,11 +227,21 @@ bool LanMp::start_client(const std::string& player_name, const std::string& host
 // step_join(0) every frame and restarting on failure, with no hitch.
 bool LanMp::begin_join(const std::string& player_name, const std::string& hostname) {
   if (!inited_ || active_ || host_) return false;
-  host_ = enet_host_create(nullptr, 16, 2, 0, 0);
-  if (!host_) { err_ = "enet_host_create"; return false; }
   ENetAddress addr;
-  if (enet_address_set_host(&addr, hostname.c_str()) != 0) { err_ = "unknown host " + hostname; enet_host_destroy(host_); host_ = nullptr; return false; }
+  if (enet_address_set_host(&addr, hostname.c_str()) != 0) { err_ = "unknown host " + hostname; return false; }
   addr.port = kLanPort;
+  {
+    // Guests dial each other at the LAN port (the addresses in Cmd_PlayerList), so a guest listens there
+    // as well: with any other port, as before, three consoles never got their guest-to-guest link and the
+    // third heard only the host (Squirbie, "hbmesh"). Not when the host is this machine (a loopback
+    // address): a guest started first would hold the port its host needs. Where the port is taken (a
+    // second instance here) any port does: the host still reaches us, other guests only if we dial them.
+    const bool same_machine = (addr.host & 0xFF) == 127;   // network byte order: the first octet
+    ENetAddress any; any.host = ENET_HOST_ANY; any.port = kLanPort;
+    host_ = same_machine ? nullptr : enet_host_create(&any, 16, 2, 0, 0);
+    if (!host_) { if (!same_machine) LAN_LOG("port %d is taken here: other guests cannot dial this one\n", kLanPort); host_ = enet_host_create(nullptr, 16, 2, 0, 0); }
+  }
+  if (!host_) { err_ = "enet_host_create"; return false; }
   join_peer_ = enet_host_connect(host_, &addr, 2, 0);
   if (!join_peer_) { err_ = "enet_host_connect"; enet_host_destroy(host_); host_ = nullptr; return false; }
   {
@@ -403,6 +413,7 @@ void LanMp::process_client_event(ENetEvent& ev) {
       if (players_[i].address == ev.peer->address.host) { pid = i; break; }
     }
     if (pid < 0) { enet_peer_disconnect(ev.peer, 0); break; }
+    if (!peers_[pid]) LAN_LOG("linked with guest %d\n", pid);
     peers_[pid] = ev.peer;
     ev.peer->data = &players_[pid];
     no_throttle(ev.peer);
