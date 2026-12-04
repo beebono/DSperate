@@ -70,7 +70,7 @@ uint decode_word(ivec2 p) {
   return m.r | (m.g << 8) | (m.b << 16) | (uint(min(31.0, floor((sa + 2.0) * 0.25))) << 24);
 }
 // The drawn samples (0-4) and whether each of them is of alpha 31, from the resolved colour (decode_word's reading).
-bool crack_in(ivec2 q) { return q.x >= 0 && q.y >= 0 && q.x < int(256u * max(pc.f.scale, 1u)) && q.y < int(192u * max(pc.f.scale, 1u)); }
+bool crack_in(ivec2 q) { return q.x >= 0 && q.y >= 0 && q.x < int(128u * max(pc.f.scale2, 2u)) && q.y < int(96u * max(pc.f.scale2, 2u)); }
 bool full_at(ivec2 q) {
   if (!crack_in(q)) return true;
   vec4 c = round(texelFetch(t_col, q, 0) * 255.0);
@@ -86,7 +86,7 @@ void main() {
   uint w = decode_word(p);
   if (ds_crack) {
     float n = drawn_at(p);
-    int ax = n < 4.0 ? crack_axis(p, crack_longest(int(max(pc.f.scale, 1u)), n > 0.0)) : 0;
+    int ax = n < 4.0 ? crack_axis(p, crack_longest(int(max(pc.f.scale2, 2u)), n > 0.0)) : 0;
     if (ax != 0) {
       ivec2 sa, sb; crack_sides(p, ax, sa, sb);
       uint q[2] = uint[2](decode_word(sa), decode_word(sb));

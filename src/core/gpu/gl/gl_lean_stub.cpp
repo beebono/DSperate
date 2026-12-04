@@ -19,7 +19,7 @@ const u32* Lean::output() { return nullptr; }
 const u32* Lean::frame_ready(u64, bool) { return nullptr; }
 bool Lean::has_frame() const { return false; }
 u64 Lean::gpu_ns() const { return 0; }
-u32 Lean::scale() const { return 1; }
+u32 Lean::scale2() const { return 2; }
 u64 Lean::fence_ns() const { return 0; }
 u32 Lean::draws() const { return 0; }
 Lean::Stats Lean::stats(bool) { return {}; }

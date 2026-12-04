@@ -13,7 +13,7 @@ layout(push_constant) uniform PC { GpuFrame f; } pc;
 layout(location = 0) out uint o_word;
 layout(constant_id = 2) const bool ds_flags = false;
 const uint F_FULL = 0x20000000u, F_ALL = 0x40000000u, F_ANY = 0x80000000u;   // every sample at alpha 31; every sample drawn; any
-bool crack_in(ivec2 q) { return q.x >= 0 && q.y >= 0 && q.x < int(256u * max(pc.f.scale, 1u)) && q.y < int(192u * max(pc.f.scale, 1u)); }
+bool crack_in(ivec2 q) { return q.x >= 0 && q.y >= 0 && q.x < int(128u * max(pc.f.scale2, 2u)) && q.y < int(96u * max(pc.f.scale2, 2u)); }
 bool full_at(ivec2 q) {
   if (!crack_in(q)) return true;
   uint w = texelFetch(t_pre, q, 0).r;
@@ -26,7 +26,7 @@ bool crack_cand(ivec2 q) { return crack_in(q) && !all_at(texelFetch(t_pre, q, 0)
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   uint w = texelFetch(t_pre, p, 0).r;
-  int ax = all_at(w) ? 0 : crack_axis(p, crack_longest(int(max(pc.f.scale, 1u)), ds_flags && (w & F_ANY) != 0u));
+  int ax = all_at(w) ? 0 : crack_axis(p, crack_longest(int(max(pc.f.scale2, 2u)), ds_flags && (w & F_ANY) != 0u));
   if (ax != 0) {
     ivec2 sa, sb; crack_sides(p, ax, sa, sb);
     uint q[2] = uint[2](texelFetch(t_pre, sa, 0).r, texelFetch(t_pre, sb, 0).r);

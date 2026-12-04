@@ -117,15 +117,15 @@ int main(int argc, char** argv) {
   auto q = [&](double p) { return ms[std::min(ms.size() - 1, static_cast<size_t>(p * ms.size()))]; };
   std::printf("submit+wait per frame: median %.2f ms, p90 %.2f, p99 %.2f, max %.2f (%d frames, %.1f ms total)\n", q(0.5), q(0.9), q(0.99), ms.back(), iters, total);
   if (ppm) {
-    const u32 S = L->scale();
+    const u32 S2 = L->scale2(), PW = 128 * S2, PH = 96 * S2;   // half units
     const u32* out = L->output();
     std::FILE* o = std::fopen(ppm, "wb");
     if (!o) { std::fprintf(stderr, "cannot write %s\n", ppm); return 1; }
     if (std::strlen(ppm) > 4 && !std::strcmp(ppm + std::strlen(ppm) - 4, ".raw")) {   // the record itself: RGB666 + 5-bit alpha words
-      std::fwrite(out, sizeof(u32), 256 * 192 * S * S, o); std::fclose(o); return 0;
+      std::fwrite(out, sizeof(u32), PW * PH, o); std::fclose(o); return 0;
     }
-    std::fprintf(o, "P6\n%u %u\n255\n", 256 * S, 192 * S);
-    for (u32 i = 0; i < 256 * 192 * S * S; ++i) {
+    std::fprintf(o, "P6\n%u %u\n255\n", PW, PH);
+    for (u32 i = 0; i < PW * PH; ++i) {
       const u32 c = out[i];
       const unsigned char px[3] = {static_cast<unsigned char>((c & 0x3F) * 255 / 63), static_cast<unsigned char>(((c >> 8) & 0x3F) * 255 / 63), static_cast<unsigned char>(((c >> 16) & 0x3F) * 255 / 63)};
       std::fwrite(px, 1, 3, o);

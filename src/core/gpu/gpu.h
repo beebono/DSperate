@@ -160,11 +160,12 @@ public:
   // 1x picture already, and merge_split3d gives the merge's result for it
   // (the same pixels at 1x: what DS_SPLIT3D=present counts).
   void merge_split3d(int screen, u32* dst);
-  // The same merge at the raster's own scale N, from the frame's full-scale record (DS_LEAN_FINE=1), into `dst`
-  // (256N x 192N): each 2D pixel N x N times, the 3D layer at every sub-pixel; what the GPU present shows at N x
+  // The same merge at the raster's own scale (n2 half units: 5 is 2.5x), from the frame's full-scale record
+  // (DS_LEAN_FINE=1), into `dst` (128 n2 x 96 n2): each 2D pixel over the image pixels it spans (their count varies
+  // at half steps), the 3D layer at every sub-pixel; what the GPU present shows at that scale
   // (a picture tool: headless --dump-screens-scaled). False, with dst untouched, when that record is not there.
   // A screen not split is its framebuffer repeated. Between frames only, before resolve_split3d().
-  bool merge_split3d_scaled(int screen, u32 n, u32* dst);
+  bool merge_split3d_scaled(int screen, u32 n2, u32* dst);
   void resolve_split3d();
 
   // A screen the frontend does not show. Its driving engine skips drawing but

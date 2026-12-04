@@ -76,7 +76,7 @@ void main() {
   // A sprite at 1x (DS_PF_SPRITE, vk_layout.h): its vertices on whole pixels, and the texture read half a pixel
   // up and left, at the pixel's corner (a 128th short of it, so a coordinate on a texel's edge stays in the texel).
   vec2 st_off = vec2(0.0);
-  if ((p.flags & DS_PF_SPRITE) != 0u && pc.f.scale <= 1u) {
+  if ((p.flags & DS_PF_SPRITE) != 0u && pc.f.scale2 <= 2u) {
     GpuVert q0 = load_vert(p.first_vert), q1 = load_vert(p.first_vert + 1u), q2 = load_vert(p.first_vert + 2u);
     float l1 = float((q1.sx - q0.sx) + (q1.sy - q0.sy)), l2 = float((q2.sx - q1.sx) + (q2.sy - q1.sy));
     st_off = (0.5 - 1.0 / 128.0) * (vec2(float(q1.s - q0.s), float(q1.t - q0.t)) / l1 + vec2(float(q2.s - q1.s), float(q2.t - q1.t)) / l2);

@@ -38,7 +38,7 @@ bool rear_fog(out uvec3 rgb, out uint a5) {
 // The crack fill (DS_CRACK; ds_crack.glsl has the test and why): a crack's pixel, on which nothing was drawn, is
 // resolved as drawn, with the mean colour of the two beside it and the fog flag and depth of one of them. A pixel
 // short of 31 that was drawn (a texture's own alpha) is never one.
-ivec2 frame_size() { int s = int(max(pc.f.scale, 1u)); return ivec2(256 * s, 192 * s); }
+ivec2 frame_size() { int s = int(max(pc.f.scale2, 2u)); return ivec2(128 * s, 96 * s); }
 bool crack_in(ivec2 q) { ivec2 size = frame_size(); return q.x >= 0 && q.y >= 0 && q.x < size.x && q.y < size.y; }
 bool full_at(ivec2 q) {
   if (!crack_in(q)) return true;
@@ -49,7 +49,7 @@ bool crack_cand(ivec2 q) { return crack_in(q) && texelFetch(s_col, q, 0).a * 255
 #include "ds_crack.glsl"
 int crack_at(ivec2 q) {
 #ifdef DS_CRACK
-  return crack_cand(q) ? crack_axis(q, crack_longest(int(max(pc.f.scale, 1u)), false)) : 0;
+  return crack_cand(q) ? crack_axis(q, crack_longest(int(max(pc.f.scale2, 2u)), false)) : 0;
 #else
   return 0;
 #endif

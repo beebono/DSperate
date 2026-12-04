@@ -24,12 +24,12 @@ namespace ds::gpu::vk {
 class Lean final : public Raster3D {
 public:
   // `msaa`: 4x MSAA where the device has it (video.aa on the GPU raster); else 1 sample.
-  // `scale`: the attachments are 256 * scale x 192 * scale (1-4); the record
+  // `scale2`: the attachments are 128 * scale2 x 96 * scale2 (half units, 2-8: 1x to 4x by halves); the record
   // the CPU reads stays 256x192 (one texel of each block), the image of
   // layer() is the whole. 0, the probes: DS_LEAN_SCALE, and the record read
   // back at that size.
   // The device is kept alive by the Lean.
-  static std::unique_ptr<Lean> create(std::shared_ptr<Device> dev, bool msaa, std::string* why = nullptr, u32 scale = 0);
+  static std::unique_ptr<Lean> create(std::shared_ptr<Device> dev, bool msaa, std::string* why = nullptr, u32 scale2 = 0);
   ~Lean() override;
   Lean(const Lean&) = delete;
   Lean& operator=(const Lean&) = delete;
@@ -37,7 +37,7 @@ public:
   bool ready() const override { return ready_; }
   const char* api() const override { return "Vulkan"; }
   bool msaa() const override;
-  u32 scale() const override;   // the attachment scale (see create)
+  u32 scale2() const override;   // the attachment scale in half units (see create)
   bool merge_at_1x() const override;   // Imagination
   GpuPoly* poly_buffer() override;
   GpuVert* vert_buffer() override;

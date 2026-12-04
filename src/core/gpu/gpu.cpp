@@ -726,7 +726,7 @@ void Gpu::begin_frame() {
     const bool tracked = split_req_ && !scaling() && !(colour_lut_ && colour_cpu_) && !raw_active_ && nds_.gpu3d.renderer().gpu_layers() && !nds_.gpu3d.rear_fog_haze();
     if (capture_on_) { ++cap_frames_; if (cap_backoff_) ++cap_backoff_frames_; }
     if (cap_backoff_) --cap_backoff_;
-    cap_late_ = capture_on_ && cap_late_ok_ && !cap_backoff_ && tracked && split_cap_ && nds_.gpu3d.renderer().gpu_scale() > 1 && ((capcnt_ >> 29) & 3) == 0 && cap_clean_ >= 3;
+    cap_late_ = capture_on_ && cap_late_ok_ && !cap_backoff_ && tracked && split_cap_ && nds_.gpu3d.renderer().gpu_scale2() > 2 && ((capcnt_ >> 29) & 3) == 0 && cap_clean_ >= 3;
     late_at_ = -1; ++late_seq_;
     if (cap_late_) { for (int k = 0; k < 2; ++k) if (!late_[k].pending) late_at_ = k; cap_late_ = late_at_ >= 0; }
   }
@@ -2062,11 +2062,13 @@ void Gpu::merge_split3d(int screen, u32* dst) {
   }
 }
 
-bool Gpu::merge_split3d_scaled(int screen, u32 n, u32* dst) {
+bool Gpu::merge_split3d_scaled(int screen, u32 n2, u32* dst) {
   screen &= 1;
   const SplitScreen& f = split_done_.s[screen];
   const u32* const fb = fp(screen).fb[screen].data();
-  const u32 W = SCREEN_W * n;
+  // Half units: DS pixel x spans [px(x), px(x + 1)) of the image (1 or 2 at 1.5x, 2 or 3 at 2.5x), as the raster draws it.
+  auto px = [n2](u32 v) { return v * n2 >> 1; };
+  const u32 W = px(SCREEN_W), H = px(SCREEN_H), n = (n2 + 1) / 2;   // n: the widest span
   const u32* fine = nullptr;
   if (f.any) {
     Renderer3D::FrameRef r = f.ref;
@@ -2074,10 +2076,10 @@ bool Gpu::merge_split3d_scaled(int screen, u32 n, u32* dst) {
     nds_.gpu3d.renderer().sync_line(r, 0, 3);
     u32 sc = 0;
     fine = nds_.gpu3d.renderer().gpu_fine(r, &sc);
-    if (!fine || sc != n) return false;
+    if (!fine || sc != n2) return false;
   }
-  for (u32 y = 0; y < SCREEN_H * n; ++y)
-    for (u32 x = 0; x < W; ++x) dst[y * W + x] = fb[(y / n) * SCREEN_W + x / n];
+  for (u32 y = 0; y < H; ++y)
+    for (u32 x = 0; x < W; ++x) dst[y * W + x] = fb[(2 * y / n2) * SCREEN_W + 2 * x / n2];
   if (!f.any) return true;
   alignas(16) Pixel merged[SCREEN_W];
   alignas(16) u32 shown[SCREEN_W];
@@ -2085,17 +2087,19 @@ bool Gpu::merge_split3d_scaled(int screen, u32 n, u32* dst) {
     const u32* const w = fp(screen).split_fb[screen].data() + y * SCREEN_W;
     const u32* const xy = fp(screen).split_xy[screen].data() + y * SCREEN_W;
     const s32 xofs = static_cast<s32>(fp(screen).split_mb[screen][y] << 3) >> 23;   // BG0's X offset on this line, in DS pixels
-    for (u32 sy = 0; sy < n; ++sy)
+    auto sub = [&](u32 v, u32 s) { return std::min(px(v) + s, px(v + 1) - 1); };   // texel s of pixel v's span, its last where shorter
+    for (u32 sy = 0; sy < px(y + 1) - px(y); ++sy)
       for (u32 sx = 0; sx < n; ++sx) {
         u64 on[4] = {};
         for (u32 x = 0; x < SCREEN_W; ++x) {
           merged[x] = 0;
+          if (sx >= px(x + 1) - px(x)) continue;
           if (split3d::op_of(w[x]) == split3d::HIDDEN) continue;
           u32 p;
-          if (w[x] & split3d::XY) p = fine[(std::min<u32>(xy[x] >> 8, SCREEN_H - 1) * n + sy) * W + (xy[x] & 255) * n + sx];
+          if (w[x] & split3d::XY) p = fine[sub(std::min<u32>(xy[x] >> 8, SCREEN_H - 1), sy) * W + sub(xy[x] & 255, sx)];
           else {
             const u32 tx = static_cast<u32>(static_cast<s32>(x) + xofs);
-            p = tx < SCREEN_W ? fine[(y * n + sy) * W + tx * n + sx] : 0;
+            p = tx < SCREEN_W ? fine[sub(y, sy) * W + sub(tx, sx)] : 0;
           }
           if (!((p >> 24) & 0x1F)) continue;
           merged[x] = split3d::merge_pixel(w[x], 0, p);
@@ -2103,8 +2107,8 @@ bool Gpu::merge_split3d_scaled(int screen, u32 n, u32* dst) {
         }
         if (!(on[0] | on[1] | on[2] | on[3])) continue;
         kern::active::output_line(merged, fp(screen).split_reg[screen][y], shown);
-        u32* const o = dst + (y * n + sy) * W + sx;
-        for (u32 x = 0; x < SCREEN_W; ++x) if ((on[x >> 6] >> (x & 63)) & 1) o[x * n] = shown[x];
+        u32* const o = dst + (px(y) + sy) * W + sx;
+        for (u32 x = 0; x < SCREEN_W; ++x) if ((on[x >> 6] >> (x & 63)) & 1) o[px(x)] = shown[x];
       }
   }
   return true;

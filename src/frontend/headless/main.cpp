@@ -286,7 +286,7 @@ int main(int argc, char** argv) {
   const char* fine3d_path = nullptr;  // --dump-3d-fine
   const char* screens_scaled_path = nullptr;  // --dump-screens-scaled
   bool gpu3d = false;   // --gpu3d
-  int gpu3d_scale = 1;
+  ds::u32 gpu3d_scale2 = 2;   // half units
   int frames = 60; bool direct = false;
 #if DSPERATE_JIT
   bool jit = true;                    // both CPUs; --interp clears it
@@ -420,7 +420,7 @@ int main(int argc, char** argv) {
     else if (arg("--colour")) colour = argv[++i];                            // colour correction (video.colour): off | nds | nds_lite; shows in --dump-frames / --hash
     else if (flag("--no-aa")) no_aa = true;                                  // 3D anti-aliasing off (Renderer3D::set_aa); inexact, for measurement
     else if (flag("--aa-enhanced")) no_aa = false;                           // the old enhanced mode: plain anti-aliasing, as --aa on the SDL frontend
-    else if (arg("--gpu3d-scale")) gpu3d_scale = std::atoi(argv[++i]);   // the GPU raster at N times the DS's resolution; the composite here reads its 1x record
+    else if (arg("--gpu3d-scale")) gpu3d_scale2 = std::clamp(static_cast<ds::u32>(std::atof(argv[++i]) * 2.0 + 0.25), 2u, 8u);   // the GPU raster at N (1, 1.5 ... 4) times the DS's resolution; the composite here reads its 1x record
     else if (flag("--gpu3d")) gpu3d = true;   // the 3D layer on the GPU (Renderer3D::set_gpu, gpu_raster.h: Vulkan, else OpenGL ES); declines to the CPU without a driver
     else if (arg("--load-state")) load_state = argv[++i];                   // restore a save state before running
     else if (arg("--frameskip")) frameskip = std::atoi(argv[++i]);          // skip drawing N of every N+1 frames (Gpu::set_frame_skip); a dump of a skipped frame is stale
@@ -785,7 +785,7 @@ int main(int argc, char** argv) {
   std::vector<ds::u32> screens_scaled_px;
   if (dump && !dump_out) { std::fprintf(stderr, "could not open %s\n", dump); return 1; }
   if (gpu_dump_path && gpu_dump_frame >= 0) nds.gpu3d.renderer().set_gpu_dump(gpu_dump_path, static_cast<ds::u64>(gpu_dump_frame));
-  nds.gpu3d.renderer().set_gpu_scale(static_cast<ds::u32>(gpu3d_scale));
+  nds.gpu3d.renderer().set_gpu_scale2(gpu3d_scale2);
   if (gpu3d) { std::string why; if (!nds.gpu3d.renderer().set_gpu(true, &why)) std::fprintf(stderr, "gpu3d: unavailable (%s), drawing on the CPU\n", why.c_str()); }
   FILE* hash_out = hash_frames ? std::fopen(hash_frames, "w") : nullptr;
   if (hash_frames && !hash_out) { std::fprintf(stderr, "could not open %s\n", hash_frames); return 1; }
@@ -981,15 +981,15 @@ int main(int argc, char** argv) {
     // =2: every other frame. The picture and every hash must be what they are without it.
     if (static const int hand = std::getenv("DS_HAND_FRAME") ? std::atoi(std::getenv("DS_HAND_FRAME")) : 0; hand == 1 || (hand == 2 && (nds.frame_count & 1)) || (hand == 3 && nds.frame_count % 3 == 0)) nds.gpu.hand_frame();
     if (screens_scaled_out && dump_frame(i)) {
-      const ds::u32 n = static_cast<ds::u32>(std::max(1, gpu3d_scale));
-      screens_scaled_px.resize(static_cast<size_t>(ds::SCREEN_W) * n * ds::SCREEN_H * n);
+      const ds::u32 n2 = gpu3d_scale2, sw = ds::SCREEN_W * n2 / 2, sh = ds::SCREEN_H * n2 / 2;
+      screens_scaled_px.resize(static_cast<size_t>(sw) * sh);
       for (int k = 0; k < 2; ++k) {
-        if (!nds.gpu.merge_split3d_scaled(k, n, screens_scaled_px.data())) {   // no full-scale record (a CPU frame): the 1x picture repeated
+        if (!nds.gpu.merge_split3d_scaled(k, n2, screens_scaled_px.data())) {   // no full-scale record (a CPU frame): the 1x picture repeated
           static bool said = false;
-          if (!said) { std::fprintf(stderr, "dump-screens-scaled: frame %d screen %d has no %ux record; written at 1x repeated\n", i, k, n); said = true; }
+          if (!said) { std::fprintf(stderr, "dump-screens-scaled: frame %d screen %d has no %.1fx record; written at 1x repeated\n", i, k, n2 * 0.5); said = true; }
           nds.gpu.merge_split3d(k, screens_scaled_px.data());
-          for (ds::u32 y = ds::SCREEN_H * n; y-- > 0;)
-            for (ds::u32 x = ds::SCREEN_W * n; x-- > 0;) screens_scaled_px[static_cast<size_t>(y) * ds::SCREEN_W * n + x] = screens_scaled_px[(y / n) * ds::SCREEN_W + x / n];
+          for (ds::u32 y = sh; y-- > 0;)   // backwards: the 1x picture is the buffer's start
+            for (ds::u32 x = sw; x-- > 0;) screens_scaled_px[static_cast<size_t>(y) * sw + x] = screens_scaled_px[(2 * y / n2) * ds::SCREEN_W + 2 * x / n2];
         }
         for (ds::u32& c : screens_scaled_px) c = ((c >> 18) & 0x3F) | (((c >> 10) & 0x3F) << 8) | (((c >> 2) & 0x3F) << 16) | (31u << 24);   // 0xAARRGGBB to RGB666
         std::fwrite(screens_scaled_px.data(), 4, screens_scaled_px.size(), screens_scaled_out);
@@ -1031,9 +1031,9 @@ int main(int argc, char** argv) {
     if (fine3d_out && dump_frame(i)) {
       const auto ref = nds.gpu3d.frame_ref(false);
       (void)nds.gpu3d.line(ref, 0);   // picks the frame's record
-      ds::u32 sc = static_cast<ds::u32>(gpu3d_scale);
+      ds::u32 sc = gpu3d_scale2;
       const ds::u32* fine = nds.gpu3d.renderer().gpu_fine(ref, &sc);
-      const size_t words = static_cast<size_t>(ds::SCREEN_W) * sc * ds::SCREEN_H * sc;
+      const size_t words = static_cast<size_t>(ds::SCREEN_W * sc / 2) * (ds::SCREEN_H * sc / 2);
       if (fine) std::fwrite(fine, 4, words, fine3d_out);
       else { static std::vector<ds::u32> zeros; zeros.assign(words, 0); std::fwrite(zeros.data(), 4, words, fine3d_out); }
     }

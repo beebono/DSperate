@@ -12,7 +12,7 @@ Lean::~Lean() = default;
 std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device>, bool, std::string* why, u32) { if (why) *why = "built without Vulkan"; return nullptr; }
 bool Lean::msaa() const { return false; }
 void Lean::wait_pipelines() {}
-u32 Lean::scale() const { return 1; }
+u32 Lean::scale2() const { return 2; }
 bool Lean::merge_at_1x() const { return false; }
 const u32* Lean::fine_for(const u32*) const { return nullptr; }
 GpuPoly* Lean::poly_buffer() { return nullptr; }
@@ -81,7 +81,7 @@ struct Lean::Impl {
   std::shared_ptr<Device> keep;   // the device outlives this raster
   bool msaa = false, timing = false, timing_stages = false;
   static constexpr u32 kTs = 5;   // timestamps a slot: start, before the main pass, after the main pass, after marking, end
-  u32 scale = 1;
+  u32 scale2 = 2;   // half units: 2 is 1x, 5 is 2.5x, 8 is 4x
   double tick_ns = 0;
   VkFormat ds_format = VK_FORMAT_D24_UNORM_S8_UINT;
 
@@ -145,7 +145,7 @@ struct Lean::Impl {
   u32 mark_width = 1;
   // A frame of flat polygons alone (each at one depth and one w: sprites, backdrops, fades) is drawn at 1x into the
   // top left 256x192 of the slot's images, the viewport, scissor and render areas with it; fscale is each slot's
-  // scale, which layer() hands the compositor (it reads 256 * scale x 192 * scale texels from the corner). The rest
+  // scale in half units, which layer() hands the compositor (it reads 128 * scale2 x 96 * scale2 texels from the corner). The rest
   // of the image is not written. DS_LEAN_FLAT1X=0: every frame at the raster's scale.
   bool flat1x = false; u32 fscale[kSlots] = {}; u32 flat_n = 0, flat_of = 0;
   // And a frame whose textures are all blown up, no polygon with more than half a texel to the DS pixel (a texel
@@ -401,7 +401,7 @@ struct Lean::Impl {
 
 Lean::~Lean() { if (d_) d_->destroy(); }
 bool Lean::msaa() const { return d_->msaa; }
-u32 Lean::scale() const { return d_->scale; }
+u32 Lean::scale2() const { return d_->scale2; }
 // Imagination (the TrimUI Smart Pro's GE8300): the CPU composite of the 1x record jumps back a frame now and then
 // (NSMB's intro, Mario and the flowers), while the same frames through the present's merge are clean and the
 // record itself matches the image (DS_MERGE3D_CHECK). Cause not found (2026-11-27): not the lag rule, the
@@ -424,7 +424,7 @@ u32 Lean::draws() const { return d_->last_draws; }
 Lean::Stats Lean::stats(bool reset) { std::lock_guard<std::mutex> lk(d_->m); Stats s = d_->st; if (reset) d_->st = Stats{}; return s; }
 static double now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
-std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std::string* why, u32 scale) {
+std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std::string* why, u32 scale2) {
   auto fail_null = [&](const char* m) { if (why) *why = m; return nullptr; };
   if (!devp) return fail_null("no Vulkan context");
   Device& dev = *devp;
@@ -437,9 +437,9 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
   Impl& d = *self->d_;
   d.vk = vk; d.api = &a; d.dev = &dev; d.keep = devp;
   auto fail = [&](const char* m) { if (why) *why = m; return nullptr; };
-  // scale 0 (the probes): DS_LEAN_SCALE, and the record read back at that size.
-  { const char* e = std::getenv("DS_LEAN_SCALE"); d.scale = std::clamp(scale ? scale : e ? static_cast<u32>(std::atoi(e)) : 1u, 1u, 4u); W = 256 * d.scale; H = 192 * d.scale; }
-  d.down = scale > 1;
+  // scale2 0 (the probes): DS_LEAN_SCALE (1, 1.5, 2 ... 4), and the record read back at that size.
+  { const char* e = std::getenv("DS_LEAN_SCALE"); d.scale2 = std::clamp(scale2 ? scale2 : e ? static_cast<u32>(std::atof(e) * 2.0 + 0.25) : 2u, 2u, 8u); W = 128 * d.scale2; H = 96 * d.scale2; }
+  d.down = scale2 > 2;
   // Not on Imagination's driver by default (PowerVR Rogue GE8300, 1.19): the marking pass draws into the record through
   // its byte view with the pixels loaded, and there every pixel of the frame comes out with its red byte alone (no
   // green, blue or alpha: a black screen wherever a game marks edges). DS_LEAN_EDGEMARK=1 turns it on regardless.
@@ -449,16 +449,16 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
   // flicker. Waiting for the frame instead cost the Smart Pro no median time (9.1-9.2 ms either way) and about 1 ms at
   // p99 (14.5-14.8 against 13.6-13.7), 5-7 frames of 1500 over budget against 2-4. DS_GPU_NOLAG=0|1 sets it either way.
   { const char* e = std::getenv("DS_GPU_NOLAG"); d.no_lag = e && *e ? std::atoi(e) != 0 : dev.limits().vendor_id == 0x1010u; }
-  d.mark_width = d.scale;   // one DS pixel
+  d.mark_width = (d.scale2 + 1) / 2;   // one DS pixel, rounded up
   { const char* e = std::getenv("DS_LEAN_FLAT1X"); const char* fe = std::getenv("DS_LEAN_FINE");   // the debug read-back is the whole image: no corner frames beside it
-    { const char* se = std::getenv("DS_LEAN_SOFT2X"); d.soft2x = d.scale > 1 && !(se && std::atoi(se) == 0); }
-    d.flat1x = d.scale > 1 && (e ? std::atoi(e) != 0 : d.down) && !(fe && std::atoi(fe) != 0); }   // the probes (no 1x record: the output is the whole image) only when asked
+    { const char* se = std::getenv("DS_LEAN_SOFT2X"); d.soft2x = d.scale2 >= 4 && d.scale2 % 2 == 0 && !(se && std::atoi(se) == 0); }
+    d.flat1x = d.scale2 > 2 && (e ? std::atoi(e) != 0 : d.down) && !(fe && std::atoi(fe) != 0); }   // the probes (no 1x record: the output is the whole image) only when asked
   d.msaa = msaa && dev.limits().msaa4 && !(std::getenv("DS_LEAN_MSAA") && std::atoi(std::getenv("DS_LEAN_MSAA")) == 0);   // DS_LEAN_MSAA=0: off regardless (debug)
   const VkSampleCountFlagBits samples = d.msaa ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
   if (const char* e = std::getenv("DS_LEAN_FETCH"); (!e || std::atoi(e) > 0) && !d.msaa && dev.limits().ordered_attachments) {   // on by default
     d.fetch = e ? static_cast<u32>(std::min(2, std::atoi(e))) : 2u;
     if (!dev.limits().float16) d.fetch = 2;   // the blend unit's copy needs fp16 arithmetic; else the DS blend
-    d.direct = dev.limits().ordered_depth && d.scale >= 3;   // above 2x: see Impl::direct
+    d.direct = dev.limits().ordered_depth && d.scale2 >= 5;   // above 2x: see Impl::direct
   }
   d.mshw = d.msaa && dev.limits().depth_resolve;
   { const char* e = std::getenv("DS_LEAN_CRACK"); d.crack = !(e && std::atoi(e) == 0); }
@@ -544,8 +544,8 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
 
   // Images.
   VkPhysicalDeviceMemoryProperties mp{}; a.vkGetPhysicalDeviceMemoryProperties(vk->phys, &mp);
-  auto make_image = [&](VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect, Impl::Img& o, VkSampleCountFlagBits smp, VkImageCreateFlags flags = 0, u32 div = 1) {
-    VkImageCreateInfo ii{}; ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO; ii.flags = flags; ii.imageType = VK_IMAGE_TYPE_2D; ii.format = fmt; ii.extent = {W / div, H / div, 1};
+  auto make_image = [&](VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect, Impl::Img& o, VkSampleCountFlagBits smp, VkImageCreateFlags flags = 0, bool ds1x = false) {
+    VkImageCreateInfo ii{}; ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO; ii.flags = flags; ii.imageType = VK_IMAGE_TYPE_2D; ii.format = fmt; ii.extent = {ds1x ? 256u : W, ds1x ? 192u : H, 1};
     ii.mipLevels = 1; ii.arrayLayers = 1; ii.samples = smp; ii.tiling = VK_IMAGE_TILING_OPTIMAL; ii.usage = usage;
     ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE; ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     if (a.vkCreateImage(vk->dev, &ii, nullptr, &o.img) != VK_SUCCESS) return false;
@@ -601,7 +601,7 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
   if (d.down) {
     // The 1x record's pass: rec1 its one attachment, the frame's record image sampled.
     if (!d.res8[0]) return fail("a scale above 1 needs the record as an image (not the direct output)");
-    if (!make_image(VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, d.rec1, VK_SAMPLE_COUNT_1_BIT, 0, d.scale)) return fail("1x record image");
+    if (!make_image(VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, d.rec1, VK_SAMPLE_COUNT_1_BIT, 0, true)) return fail("1x record image");
     if (!shader(shader_lean_down(), &d.mod_down)) return fail("1x record shader");
     VkAttachmentDescription at{}; at.format = VK_FORMAT_R32_UINT; at.samples = VK_SAMPLE_COUNT_1_BIT; at.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; at.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     at.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; at.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; at.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED; at.finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -624,7 +624,7 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
     if (a.vkCreateFramebuffer(vk->dev, &fbi, nullptr, &d.fb_down) != VK_SUCCESS) return fail("1x record framebuffer");
     d.lazy_rec = true;
     if (d.lazy_rec) {
-      if (!make_image(VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, d.rec1b, VK_SAMPLE_COUNT_1_BIT, 0, d.scale)) return fail("1x record image (late)");
+      if (!make_image(VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, d.rec1b, VK_SAMPLE_COUNT_1_BIT, 0, true)) return fail("1x record image (late)");
       fbi.pAttachments = &d.rec1b.view;
       if (a.vkCreateFramebuffer(vk->dev, &fbi, nullptr, &d.fb_down2) != VK_SUCCESS) return fail("1x record framebuffer (late)");
       VkCommandPoolCreateInfo cpi{}; cpi.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO; cpi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; cpi.queueFamilyIndex = vk->qfam;
@@ -694,7 +694,7 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
     if (a.vkCreateSampler(vk->dev, &sci, nullptr, &d.samp_mark) != VK_SUCCESS) return fail("edge marking sampler");
     // The tiles' block image (Impl::mark_tiles): 256x192, a byte a DS pixel, drawn then read by the marking pass's vertex stage.
     { const char* e = std::getenv("DS_LEAN_MARK_TILES"); d.mark_tiles = !(e && std::atoi(e) == 0); }
-    if (d.mark_tiles && !(make_image(VK_FORMAT_R8_UINT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, d.blk, VK_SAMPLE_COUNT_1_BIT, 0, d.scale) &&
+    if (d.mark_tiles && !(make_image(VK_FORMAT_R8_UINT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, d.blk, VK_SAMPLE_COUNT_1_BIT, 0, true) &&
                           shader(shader_lean_blk(), &d.mod_blk) && shader(shader_lean_mark_tile(), &d.mod_mark_tile))) d.mark_tiles = false;
     VkDescriptorSetLayoutBinding lb[3]{};
     lb[0].binding = 0; lb[0].descriptorCount = 1; lb[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; lb[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -1178,7 +1178,7 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
   self->ready_ = true;
   const double pipes_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_pipes).count();
   dev.save_pipeline_cache();
-  std::fprintf(stderr, "gpu lean: %ux%s, %s depth/stencil%s%s%s; pipelines %.0f ms\n", d.scale, d.msaa ? " with 4x MSAA" : " (no MSAA)", d.ds_format == VK_FORMAT_D24_UNORM_S8_UINT ? "D24S8" : "D32S8", "",
+  std::fprintf(stderr, "gpu lean: %u%sx%s, %s depth/stencil%s%s%s; pipelines %.0f ms\n", d.scale2 / 2, (d.scale2 & 1) ? ".5" : "", d.msaa ? " with 4x MSAA" : " (no MSAA)", d.ds_format == VK_FORMAT_D24_UNORM_S8_UINT ? "D24S8" : "D32S8", "",
                !d.fetch ? "" : d.fetch == 2 ? ", one-pass translucency (DS blend)" : ", one-pass translucency", d.direct ? ", direct output" : "", pipes_ms);
   return self;
 }
@@ -1302,9 +1302,15 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
       if (axy >= 256 && 4 * ast > axy) soft = false;   // under half a DS pixel of area: not judged
     }
   }
-  const u32 FS = flat ? 1u : soft ? d.scale / 2 : d.scale;
-  const u32 W = 256 * FS, H = 192 * FS;   // over the file's: every area below is the frame's
-  d.fscale[slot] = FS;
+  const u32 FS2 = flat ? 2u : soft ? d.scale2 / 2 : d.scale2;   // the frame's scale in half units
+  const u32 W = 128 * FS2, H = 96 * FS2;   // over the file's: every area below is the frame's
+  d.fscale[slot] = FS2;
+  // A DS pixel edge in the frame's pixels: rounded down, so that at a half step the raster pixel a DS edge cuts
+  // goes to the side its centre is on (the pixel's left edge at or before the DS edge) and areas tile.
+  auto px = [FS2](s32 v) { return static_cast<s32>((v * static_cast<s32>(FS2)) >> 1); };
+  auto ds_rect = [&px](s32 x0, s32 y0, s32 x1, s32 y1) {
+    return VkRect2D{{px(x0), px(y0)}, {static_cast<u32>(std::max(0, px(x1) - px(x0))), static_cast<u32>(std::max(0, px(y1) - px(y0)))}};
+  };
   if (d.flat1x) { d.flat_n += flat; d.soft_n += soft; if (++d.flat_of == 600) { static const bool tr = std::getenv("DS_GPU_TRACE") != nullptr; if (tr) std::fprintf(stderr, "lean flat1x: %u of 600 frames at 1x, %u at half scale\n", d.flat_n, d.soft_n); d.flat_n = d.soft_n = d.flat_of = 0; } }
   // Fog where it can change a pixel only. The DS fogs a flagged pixel by its depth through the density table, and
   // where the density is 0 the pixel stays as it is. An opaque polygon none of whose depths reach a non-zero
@@ -1410,7 +1416,7 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   a.vkCmdBeginRenderPass(cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
   a.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 1, &d.set[slot], 0, nullptr);
   if (d.fetch) a.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 1, 1, &d.set_in[slot], 0, nullptr);   // binding 3: the tile's colour
-  GpuFrame fp = f; fp.scale = FS;
+  GpuFrame fp = f; fp.scale2 = FS2;
   if (marking) fp.flags2 |= DS_FF2_EDGEMARK;
   fp.flags2 |= DS_FF2_CENTRE;   // polygons of four or more vertices as fans around their centre (lean.vert)
   a.vkCmdPushConstants(cb, d.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(GpuFrame), &fp);
@@ -1465,7 +1471,7 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
           if (e > k) a.vkCmdDraw(cb, vc, e - k, 0, k);
           if (e < end) {
             const Raster3D::Scissor& r = d.sc[d.sc_of[kind <= 1 ? d.key[e].second : e] - 1];
-            const VkRect2D box{{static_cast<s32>(r.x0 * FS), static_cast<s32>(r.y0 * FS)}, {(r.x1 - r.x0) * FS, (r.y1 - r.y0) * FS}};
+            const VkRect2D box = ds_rect(static_cast<s32>(r.x0), static_cast<s32>(r.y0), static_cast<s32>(r.x1), static_cast<s32>(r.y1));
             a.vkCmdSetScissor(cb, 0, 1, &box); a.vkCmdDraw(cb, vc, 1, 0, e); a.vkCmdSetScissor(cb, 0, 1, &whole);
             ++e;
           }
@@ -1555,7 +1561,7 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
         VkRect2D rc = whole;
         if (!clear_all) {
           const s32 x0 = std::clamp((mask_bb[0] >> 4) - 1, 0, 256), y0 = std::clamp((mask_bb[1] >> 4) - 1, 0, 192), x1 = std::clamp((mask_bb[2] >> 4) + 2, 0, 256), y1 = std::clamp((mask_bb[3] >> 4) + 2, 0, 192);
-          rc = VkRect2D{{static_cast<s32>(x0 * FS), static_cast<s32>(y0 * FS)}, {static_cast<u32>(std::max(0, x1 - x0)) * FS, static_cast<u32>(std::max(0, y1 - y0)) * FS}};
+          rc = ds_rect(x0, y0, x1, y1);
         }
         if (rc.extent.width && rc.extent.height) {
           use(pipes[P_MASK_CLEAR]); a.vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
@@ -1658,7 +1664,7 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
         struct Run { u32 x0, x1, y0; };
         Run open[16]; u32 nopen = 0;
         auto flush_run = [&](const Run& q, u32 yend) {
-          const VkRect2D rc{{static_cast<s32>(q.x0 * 8 * FS), static_cast<s32>(q.y0 * 8 * FS)}, {(q.x1 - q.x0) * 8 * FS, (yend - q.y0) * 8 * FS}};
+          const VkRect2D rc{{static_cast<s32>(q.x0 * 4 * FS2), static_cast<s32>(q.y0 * 4 * FS2)}, {(q.x1 - q.x0) * 4 * FS2, (yend - q.y0) * 4 * FS2}};
           a.vkCmdSetScissor(cb, 0, 1, &rc); a.vkCmdDraw(cb, 3, 1, 0, 0);
         };
         for (u32 r = 0; r <= 24; ++r) {
@@ -1699,8 +1705,8 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   }
   stamp(2);
   if (marking) {   // the record's edge pixels recoloured (lean_mark.frag), before anything reads it
-    const u32 mpc[5] = {mark_clear, (FS < d.scale ? FS : d.mark_width) | (d.crack ? 0x80000000u | (((d.msaa || FS > 1) ? 32u * FS : 8u) << 16) : 0u), (f.dispcnt & ~0x10u) | ((f.flags2 & DS_FF2_GAME_AA) ? 0x10u : 0u), W | (H << 16),
-                        (256u * d.scale) | ((192u * d.scale) << 16)};   // bit 4 the game's own; the frame's size; the image's
+    const u32 mpc[5] = {mark_clear, (FS2 < d.scale2 ? (FS2 + 1) / 2 : d.mark_width) | (d.crack ? 0x80000000u | (((d.msaa || FS2 > 2) ? 16u * FS2 : 8u) << 16) : 0u), (f.dispcnt & ~0x10u) | ((f.flags2 & DS_FF2_GAME_AA) ? 0x10u : 0u), W | (H << 16),
+                        (128u * d.scale2) | ((96u * d.scale2) << 16)};   // bit 4 the game's own; the frame's size; the image's
     const VkShaderStageFlags mst = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     if (d.mark_tiles) {   // which DS pixels' blocks hold one id (Impl::mark_tiles)
       VkRenderPassBeginInfo rb{}; rb.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO; rb.renderPass = d.rp_blk; rb.framebuffer = d.fb_blk; rb.renderArea = {{0, 0}, {256, 192}};
@@ -1736,7 +1742,7 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
     a.vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE);
     a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.pipe_down);
     a.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout_down, 0, 1, &d.set_down[slot], 0, nullptr);
-    a.vkCmdPushConstants(cb, d.layout_down, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(u32), &FS);
+    a.vkCmdPushConstants(cb, d.layout_down, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(u32), &FS2);
     if (!((skip >> 11) & 1)) a.vkCmdDraw(cb, 3, 1, 0, 0);
     a.vkCmdEndRenderPass(cb);
     VkBufferImageCopy r1{}; r1.bufferRowLength = 256; r1.bufferImageHeight = 192; r1.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; r1.imageExtent = {256, 192, 1};
@@ -1895,7 +1901,7 @@ bool Lean::layer(u64 gen, Layer3D* out) {
   if (found < 0) return false;
   const u32 slot = static_cast<u32>(found);
   if (!d.res8[slot]) return false;
-  out->view = reinterpret_cast<u64>(d.res8[slot]); out->scale = d.fscale[slot] ? d.fscale[slot] : d.scale; out->gen = gen; out->drawn = d.slot_first[slot];
+  out->view = reinterpret_cast<u64>(d.res8[slot]); out->scale2 = d.fscale[slot] ? d.fscale[slot] : d.scale2; out->gen = gen; out->drawn = d.slot_first[slot];
   out->wait = d.vk->queue2 ? this : nullptr;   // the raster's own queue: nothing orders a reader's submit after this frame's
   return true;
 }

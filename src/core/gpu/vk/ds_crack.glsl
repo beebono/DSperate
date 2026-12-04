@@ -14,7 +14,8 @@
 // The frame's edge counts as full: a crack in the screen's first column has one neighbour, and is filled from it.
 // The includer defines crack_in(q) (on the frame), crack_full(q) (every sample drawn at alpha 31, or off the frame)
 // and crack_cand(q) (on the frame, something undrawn).
-int crack_longest(int scale, bool thin) { return (scale > 1 || thin) ? 32 * scale : 8; }
+// `scale2`: the frame's scale in half units (GpuFrame::scale2): 32 raster pixels per DS pixel of scale above 1x.
+int crack_longest(int scale2, bool thin) { return (scale2 > 2 || thin) ? 16 * scale2 : 8; }
 // The two beside a crack's pixel (crack_axis's result): one of them twice at the frame's edge.
 void crack_sides(ivec2 p, int ax, out ivec2 a, out ivec2 b) {
   ivec2 s = ax == 1 ? ivec2(1, 0) : ivec2(0, 1);

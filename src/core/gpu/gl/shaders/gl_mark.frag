@@ -37,7 +37,7 @@ bool crack_cand(ivec2 q) { return crack_in(q) && is_rear(texelFetch(s_ids, q, 0)
 #include "ds_crack.glsl"
 bool crack_at(ivec2 q, ivec2 size) {
 #ifdef DS_CRACK
-  return crack_cand(q) && crack_axis(q, crack_longest(int(max(pc.f.scale, 1u)), false)) != 0;
+  return crack_cand(q) && crack_axis(q, crack_longest(int(max(pc.f.scale2, 2u)), false)) != 0;
 #else
   return false;
 #endif
@@ -51,7 +51,7 @@ void main() {
   ivec2 p = ivec2(gl_FragCoord.xy), size = textureSize(s_ids, 0);
   uint c = texelFetch(s_ids, p, 0).r;
   if ((c & 0x80u) == 0u) discard;
-  int w = int(max(pc.f.scale, 1u));   // one DS pixel
+  int w = int((max(pc.f.scale2, 2u) + 1u) / 2u);   // one DS pixel, rounded up at a half step
   if (!edge_at(c, p, size, 1) && !(w > 1 && edge_at(c, p, size, w))) discard;
   uint ec = ps.edge[(c & 0x3Fu) >> 3];
   uvec3 rgb = uvec3(c15_to_18(ec, 0u), c15_to_18(ec, 4u), c15_to_18(ec, 9u));

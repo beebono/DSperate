@@ -68,7 +68,7 @@ void main() {
   if (((p.attr >> 16) & 0x1Fu) == 0u && (p.flags & (DS_PF_SHADOW | DS_PF_SHADOW_MASK)) == 0u) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); v_poly = 0u; v_rgb = vec3(0); v_st = vec2(0); v_z = 0.0; v_zp = 0.0; return; }
   bool cfan = (pc.f.flags2 & DS_FF2_CENTRE) != 0u && p.nverts >= 4u;
   if (cfan) {
-    float gs0 = float(max(pc.f.scale, 1u));
+    float gs0 = float(max(pc.f.scale2, 2u)) * 0.5;
     vec2 lo = vec2(1e9), hi = vec2(-1e9);
     for (uint j = 0u; j < p.nverts; ++j) { vec2 gp = floor(vec2(float(verts[p.first_vert + j].fx), float(verts[p.first_vert + j].fy)) * gs0 / 16.0); lo = min(lo, gp); hi = max(hi, gp); }
     if (lo.x == hi.x || lo.y == hi.y) cfan = false;
@@ -101,7 +101,7 @@ void main() {
   // A sprite at 1x (DS_PF_SPRITE, vk_layout.h): its vertices on whole pixels, and the texture read half a pixel
   // up and left, at the pixel's corner (a 128th short of it, so a coordinate on a texel's edge stays in the texel).
   vec2 st_off = vec2(0.0);
-  if ((p.flags & DS_PF_SPRITE) != 0u && pc.f.scale <= 1u) {
+  if ((p.flags & DS_PF_SPRITE) != 0u && pc.f.scale2 <= 2u) {
     GpuVert q0 = verts[p.first_vert], q1 = verts[p.first_vert + 1u], q2 = verts[p.first_vert + 2u];
     float l1 = float((q1.sx - q0.sx) + (q1.sy - q0.sy)), l2 = float((q2.sx - q1.sx) + (q2.sy - q1.sy));
     st_off = (0.5 - 1.0 / 128.0) * (vec2(float(q1.s - q0.s), float(q1.t - q0.t)) / l1 + vec2(float(q2.s - q1.s), float(q2.t - q1.t)) / l2);

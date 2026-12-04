@@ -49,7 +49,7 @@ highp vec2 wire_vert(uint i, highp float sc) {
 }
 bool wire_keeps(GpuPoly p) {
   highp vec2 c = gl_FragCoord.xy;
-  highp float sc = float(max(pc.f.scale, 1u)) / 16.0;
+  highp float sc = float(max(pc.f.scale2, 2u)) / 32.0;
   uint n = min(p.nverts, 10u);
   highp vec2 first = wire_vert(p.first_vert, sc), a = first;
   for (uint i = 1u; i <= n; ++i) {

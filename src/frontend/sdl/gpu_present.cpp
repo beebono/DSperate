@@ -663,9 +663,9 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
     found = *merge;
     for (Merge3D::Screen& m : found.s) {
       if (!m.later) continue;
-      gpu::Layer3D l; l.scale = m.scale; l.gen = m.gen; l.later = m.later; l.job = m.job; l.from = m.from; l.live = m.live;
+      gpu::Layer3D l; l.scale2 = 2 * m.scale; l.gen = m.gen; l.later = m.later; l.job = m.job; l.from = m.from; l.live = m.live;
       const bool ok = l.resolve();
-      m.later = nullptr; m.view = ok ? l.view : 0; m.scale = l.scale; m.gen = l.gen; m.drawn = ok ? l.drawn : 0; m.wait = ok ? l.wait : nullptr;
+      m.later = nullptr; m.view = ok ? l.view : 0; m.scale = l.scale2 / 2; m.gen = l.gen; m.drawn = ok ? l.drawn : 0; m.wait = ok ? l.wait : nullptr;
     }
     merge = &found;
   }

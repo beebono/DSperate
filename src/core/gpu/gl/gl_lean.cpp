@@ -22,7 +22,7 @@ namespace ds::gpu::gl {
 using namespace ds::gpu::vk;   // the layout types (vk_layout.h)
 
 namespace {
-u32 W = 256, H = 192;   // 256 * scale x 192 * scale (DS_LEAN_SCALE, probe-only: the renderer reads the record as 1x)
+u32 W = 256, H = 192;   // 128 * scale2 x 96 * scale2 (DS_LEAN_SCALE, probe-only: the renderer reads the record as 1x)
 // DS_LEAN_SKIP=hex (debug, vk_lean.cpp's pass-kind bits): 0 early opaque, 1 alpha-tested opaque, 2 translucent alpha-31,
 // 3 translucent A, 4 translucent B, 5 shadow prep, 6 shadow, 7 shadow mask (+ clear), 8 opaque in the tail, 9 resolve, 10 record readback.
 const u32 g_skip = std::getenv("DS_LEAN_SKIP") ? static_cast<u32>(std::strtoul(std::getenv("DS_LEAN_SKIP"), nullptr, 16)) : 0u;
@@ -43,7 +43,7 @@ struct Lean::Impl {
   bool timing = false, indexed = false, egl_sync = false, nostencil = false, wclip = false;
   u32 fetch = 0;   // translucent runs in one pass through GL_ARM_shader_framebuffer_fetch: 1 the blend unit's maths, 2 the DS's (DS_LEAN_FETCH)
   static constexpr u32 kSlots = 4;
-  u32 scale = 1;
+  u32 scale2 = 2;   // half units
   double flush_at[kSlots] = {};      // when each slot's frame was flushed to the GPU
   std::atomic<u64> last_fence_ns{0}; // flush to fence signal of the last collected frame (an idle-GPU probe's GPU time)
   // Host staging as the Vulkan raster has it; the slot's device copies are
@@ -118,7 +118,7 @@ struct Lean::Impl {
       const u32 a5 = ab < 4u ? 0u : std::min(31u, (ab + 4u) / 8u - 1u);
       dst[i] = ab ? ((w & 0x00FFFFFFu) | (a5 << 24)) : 0u;
     }
-    if (crack) fill_cracks(dst, W, H, scale > 1 ? static_cast<int>(32u * scale) : 8);   // ds_crack.glsl, crack_longest
+    if (crack) fill_cracks(dst, W, H, scale2 > 2 ? static_cast<int>(16u * scale2) : 8);   // ds_crack.glsl, crack_longest
   }
   // Program sets: 0 with mode-2 (toon / highlight) shading, 1 without (DS_TOON false: a frame without mode-2
   // polygons). [set][W-depth][variant].
@@ -233,7 +233,7 @@ GpuPost* Lean::post_buffer() { return &d_->host_post; }
 const u32* Lean::output() { return frame_ready(0, false); }
 bool Lean::has_frame() const { return d_->gen != 0; }
 u64 Lean::gpu_ns() const { return d_->last_gpu_ns; }
-u32 Lean::scale() const { return d_->scale; }
+u32 Lean::scale2() const { return d_->scale2; }
 u64 Lean::fence_ns() const { return d_->last_fence_ns.load(std::memory_order_relaxed); }
 u32 Lean::draws() const { return d_->last_draws; }
 Lean::Stats Lean::stats(bool reset) { std::lock_guard<std::mutex> lk(d_->m); Stats s = d_->st; if (reset) d_->st = Stats{}; return s; }
@@ -313,7 +313,7 @@ std::unique_ptr<Lean> Lean::create(bool aa, std::string* why) {
   self->d_ = std::make_unique<Impl>();
   Impl& d = *self->d_;
   d.a = &a;
-  { const char* e = std::getenv("DS_LEAN_SCALE"); d.scale = std::clamp(e ? static_cast<u32>(std::atoi(e)) : 1u, 1u, 4u); W = 256 * d.scale; H = 192 * d.scale; }
+  { const char* e = std::getenv("DS_LEAN_SCALE"); d.scale2 = std::clamp(e ? static_cast<u32>(std::atof(e) * 2.0 + 0.25) : 2u, 2u, 8u); W = 128 * d.scale2; H = 96 * d.scale2; }
   auto fail = [&](const char* m) { if (why) { *why = m; if (a.glGetError) { const GLenum e = a.glGetError(); if (e) *why += " (GL error " + std::to_string(e) + ")"; } } return nullptr; };
 
   // EGL: the default display, an ES 3.1 context on no surface (a 1x1
@@ -707,7 +707,7 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   // The slot's device copies.
   if (npoly) std::memcpy(d.map_polys[slot], out_p, sizeof(GpuPoly) * npoly);
   std::memcpy(d.map_post[slot], &d.host_post, sizeof(GpuPost));
-  { GpuFrame fs = f; fs.scale = d.scale; std::memcpy(d.map_frame[slot], &fs, sizeof(GpuFrame)); }
+  { GpuFrame fs = f; fs.scale2 = d.scale2; std::memcpy(d.map_frame[slot], &fs, sizeof(GpuFrame)); }
   a.glActiveTexture(GL_TEXTURE0); a.glBindTexture(GL_TEXTURE_2D, d.tex_polys[slot]);
   if (npoly) a.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kPullW, static_cast<GLsizei>((npoly * 4 + kPullW - 1) / kPullW), GL_RGBA_INTEGER, GL_UNSIGNED_INT, out_p);
   a.glActiveTexture(GL_TEXTURE0 + 1); a.glBindTexture(GL_TEXTURE_2D, d.tex_verts[slot]);
