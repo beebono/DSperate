@@ -26,7 +26,7 @@ const Choice kSeam[]     = {{"dark", N_("DARK")}, {"blend", N_("BLEND")}, {"blen
 const Choice kChunky[]   = {{"false", N_("OFF")}, {"mean", N_("DEFAULT")}, {"extreme", N_("ADAPTIVE")},
                             {"mode", N_("COMMON")}, {"tl", N_("FIRST")}, {"min", N_("DARKEST")}, {"max", N_("LIGHTEST")}};
 const Choice kColourProfile[] = {{"off", N_("OFF")}, {"nds", N_("DS")}, {"nds_lite", N_("DS LITE")}};
-const Choice kGpuScale[] = {{"1", "1X"}, {"2", "2X"}, {"4", "4X"}};
+const Choice kGpuScale[] = {{"1", "1X"}, {"1.5", "1.5X"}, {"2", "2X"}, {"2.5", "2.5X"}, {"3", "3X"}, {"3.5", "3.5X"}, {"4", "4X"}};
 const Choice kScreen[]   = {{"top", N_("TOP")}, {"bottom", N_("BOTTOM")}};
 // GBATEK's order, matching the firmware.
 const Choice kColour[]   = {{"0", N_("GREY")}, {"1", N_("BROWN")}, {"2", N_("RED")}, {"3", N_("PINK")},
@@ -206,7 +206,7 @@ const Setting kVideoSettings[] = {
           N_("DS ACCURATE IN CPU RENDER, 4X MSAA ON GPU (VULKAN ONLY)")),
   boolean("video.gpu3d", "GPU 3D", "false", FlagLive, Dep::None,
           N_("DRAW THE 3D LAYER ON THE GPU WHEN POSSIBLE, OTHERWISE CPU IS USED")),
-  pick("video.gpu3d_scale", N_("GPU 3D SCALE"), kGpuScale, 3, "1", FlagLive, Dep::Gpu3dScale,
+  pick("video.gpu3d_scale", N_("GPU 3D SCALE"), kGpuScale, 7, "1", FlagLive, Dep::Gpu3dScale,
        N_("THE MOST THE GPU DRAWS 3D AT, TIMES THE DS'S (VULKAN ONLY). A SMALLER VIEW TAKES LESS. 2D STAYS AS IT IS")),
   boolean("video.fps", N_("FPS COUNTER"), "false", FlagLive, Dep::None,
           N_("FRAMES PER SECOND IN THE CORNER OF THE SCREEN")),

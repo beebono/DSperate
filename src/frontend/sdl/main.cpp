@@ -215,8 +215,9 @@ const char* kUsage =
     "                  CPU raster; 4x MSAA on the GPU raster under Vulkan, none under OpenGL ES\n"
     "  --gpu3d / --no-gpu3d  the 3D layer drawn on the GPU (video.gpu3d, off by default): Vulkan,\n"
     "                  else OpenGL ES 3.1; the CPU raster where neither works\n"
-    "  --gpu3d-scale N the GPU raster's 3D at N times the DS's resolution, 1, 2 or 4 (video.gpu3d_scale):\n"
-    "                  Vulkan raster with the Vulkan present only, and no finer than the view shows\n"
+    "  --gpu3d-scale N the GPU raster's 3D at N times the DS's resolution, 1 to 4 by halves (1.5, 2.5 ...;\n"
+    "                  video.gpu3d_scale): Vulkan raster with the Vulkan present only, and no finer\n"
+    "                  than the view shows\n"
     "  --frameskip N   skip drawing up to N frames in N+1 (0 = off); emu.frameskip. Skipping runs\n"
     "                  in whole display periods, so on a game that drives its screens on\n"
     "                  alternate frames the limit counts pairs (DS_DEBUG_SKIP=1 shows the period)\n"
@@ -350,18 +351,21 @@ void apply_colour(NDS& nds, const std::string& v) {
   nds.gpu.set_colour_profile(p);
 }
 
-// video.gpu3d_scale as the raster should run now: the setting, but 1 where
-// the windows cannot merge the raster's image (anything but the Vulkan
-// present, or chunky cells made at the source: the CPU composite then shows
-// the 1x record and a finer image would be drawn for nothing), and no finer
-// than the largest view shows.
-ds::u32 gpu3d_scale_now(int setting, const ds::sdl::Display& d1, const ds::sdl::Display& d2, bool dual) {
+// A scale setting (1, 1.5 ... 4) in half units, 2 to 8.
+ds::u32 scale2_of(double x) { return static_cast<ds::u32>(std::clamp(static_cast<int>(x * 2.0 + 0.25), 2, 8)); }
+
+// video.gpu3d_scale as the raster should run now, in half units: the setting,
+// but 1x where the windows cannot merge the raster's image (anything but the
+// Vulkan present, or chunky cells made at the source: the CPU composite then
+// shows the 1x record and a finer image would be drawn for nothing), and no
+// finer than the half step at or above the largest view (a 640x480 view takes
+// 2.5x, its own size; 1024x768 4x).
+ds::u32 gpu3d_scale2_now(ds::u32 setting2, const ds::sdl::Display& d1, const ds::sdl::Display& d2, bool dual) {
   const char* const e = std::getenv("DS_GPU3D_SCALE");   // overrides the setting, and is not held to the views' size (measurements; the merge's downsample)
-  if (e) setting = std::atoi(e);
-  if (setting <= 1 || !d1.merge3d_ok() || (dual && !d2.merge3d_ok())) return 1;
-  const int view = e ? 4 : std::max(d1.max_view_scale(), dual ? d2.max_view_scale() : 1);
-  const int n = std::min(setting, view);   // 1x, 2x or 4x: a view of three takes 2x
-  return n >= 4 ? 4u : n >= 2 ? 2u : 1u;
+  if (e) setting2 = scale2_of(std::atof(e));
+  if (setting2 <= 2 || !d1.merge3d_ok() || (dual && !d2.merge3d_ok())) return 2;
+  const int view2 = e ? 8 : std::max(d1.max_view_scale2(), dual ? d2.max_view_scale2() : 2);
+  return std::min<ds::u32>(setting2, static_cast<ds::u32>(view2));
 }
 
 // What the last write of a save or a state could not do, for the frame
@@ -2090,7 +2094,7 @@ sdl_ready:
   }
   if (!open_displays(vs, display, display2)) { SDL_Quit(); return 1; }
   std::string gpu3d_refused;   // set where video.gpu3d is on and no raster starts: told on screen once the frame loop runs
-  ds::u32 gpu3d_scale_asked = 1;   // the scale last given to the raster (it takes it at its next frame: Renderer3D::gpu_scale2() is the one in use)
+  ds::u32 gpu3d_scale2_asked = 2;   // the scale last given to the raster, half units (it takes it at its next frame: Renderer3D::gpu_scale2() is the one in use)
   // Let fullscreen windows take their final size before the ROM loads (see
   // Display::settle_step); bounded, in case no configure comes.
   {
@@ -2247,14 +2251,20 @@ sdl_ready:
   // (Raster3D::warm) on a worker, with a notice if it takes more than a moment: the first time a setting is used
   // it is seconds on the Mali-G52, and a frozen picture with no word looked like a hang. `page`: the display is
   // already in page mode (the pause menu is up).
-  // `scale` and every scale under it: the raster runs no finer than the largest view shows and at 1x where the
-  // windows cannot merge its image (gpu3d_scale_now), so a 4x setting meets 2x on a change of layout. Without
-  // MSAA those are other pipelines (4x draws straight into the record), a second or more on the G52 the first
-  // time; with it, or already built, each is a few milliseconds.
-  auto warm_gpu3d = [&](bool aa, ds::u32 scale, bool page) {
+  // `scale2` (half units) and the kinds of raster under it: the raster runs no finer than the largest view shows
+  // and at 1x where the windows cannot merge its image (gpu3d_scale2_now), so a 4x setting meets 2x on a change
+  // of layout. Without MSAA those are other pipelines (from 2.5x it draws straight into the record; 1.5x and 2x
+  // keep a 1x record pass; 1x neither), a second or more on the G52 the first time; with it, or already built,
+  // each is a few milliseconds.
+  auto warm_gpu3d = [&](bool aa, ds::u32 scale2, bool page) {
     const ds::sdl::OffRealtime off_rt;   // the worker inherits it
     std::atomic<bool> done{false};
-    std::thread worker([&] { for (ds::u32 n = scale >= 4 ? 4 : scale >= 2 ? 2 : 1; n >= 1; n /= 2) ds::gpu::Raster3D::warm(aa, 2 * n); done = true; });
+    std::thread worker([&] {
+      ds::gpu::Raster3D::warm(aa, scale2);
+      if (scale2 >= 5) ds::gpu::Raster3D::warm(aa, 4);
+      if (scale2 >= 3) ds::gpu::Raster3D::warm(aa, 2);
+      done = true;
+    });
     const Uint32 start = SDL_GetTicks();
     Uint32 last_step = start;
     int dots = 0;
@@ -2280,9 +2290,9 @@ sdl_ready:
     const char* g = std::getenv("DS_GPU3D");
     const bool want = g ? std::atoi(g) != 0 : cfg.flag("video.gpu3d", false);
     apply_aa(nds, cfg.str("video.aa", "false"));   // before the raster starts: its MSAA is fixed at creation
-    gpu3d_scale_asked = gpu3d_scale_now(cfg.num("video.gpu3d_scale", 1), display, display2, dual_window);
-    nds.gpu3d.renderer().set_gpu_scale2(2 * gpu3d_scale_asked);   // and its scale
-    if (want) warm_gpu3d(nds.gpu3d.renderer().aa(), std::max<ds::u32>(gpu3d_scale_asked, static_cast<ds::u32>(std::max(1, cfg.num("video.gpu3d_scale", 1)))), false);   // a first launch compiles its shaders: said on screen
+    gpu3d_scale2_asked = gpu3d_scale2_now(scale2_of(cfg.real("video.gpu3d_scale", 1.0)), display, display2, dual_window);
+    nds.gpu3d.renderer().set_gpu_scale2(gpu3d_scale2_asked);   // and its scale
+    if (want) warm_gpu3d(nds.gpu3d.renderer().aa(), std::max(gpu3d_scale2_asked, scale2_of(cfg.real("video.gpu3d_scale", 1.0))), false);   // a first launch compiles its shaders: said on screen
     if (want) { std::string why; if (!nds.gpu3d.renderer().set_gpu(true, &why)) { std::fprintf(stderr, "gpu3d: unavailable (%s), drawing on the CPU\n", why.c_str()); gpu3d_refused = why.empty() ? "?" : why; } else std::fprintf(stderr, "gpu3d: on (%s)\n", nds.gpu3d.renderer().gpu_api()); }
   }
   bool rom_cancelled = false;   // the last load_rom_notice was stopped with B
@@ -2803,7 +2813,7 @@ sdl_ready:
   apply_limiter();
   const double ticks_per_ns = static_cast<double>(SDL_GetPerformanceFrequency()) / 1e9;
 
-  int gpu3d_scale = cfg.num("video.gpu3d_scale", 1);   // video.gpu3d_scale; what the raster runs at is gpu3d_scale_now()
+  ds::u32 gpu3d_scale2 = scale2_of(cfg.real("video.gpu3d_scale", 1.0));   // video.gpu3d_scale in half units; what the raster runs at is gpu3d_scale2_now()
   const bool show_fps = std::getenv("DS_FPS") != nullptr;
   // Same 60-frame measurement as the DS_FPS log line; holds the last value between measurements.
   bool fps_osd = cfg.flag("video.fps", false);
@@ -3444,7 +3454,7 @@ sdl_ready:
       case ds::sdl::Dep::SolarSensor:
         return nds.gba_cart() && nds.gba_cart()->solar_sensor() ? "" : tr("NO BOKTAI CARTRIDGE IN SLOT 2");
       case ds::sdl::Dep::Gpu3dScale: {
-        // What gpu3d_scale_now() holds the raster to 1x for, said on the row. The config for what the menu can
+        // What gpu3d_scale2_now() holds the raster to 1x for, said on the row. The config for what the menu can
         // change (so a row just set greys this one at once), the display for the rest.
         const char* const api = nds.gpu3d.renderer().gpu_api();
         if (!*api) return flag("video.gpu3d", false) ? tr("GPU 3D IS NOT AVAILABLE HERE") : tr("ONLY WITH GPU 3D ON");
@@ -3541,15 +3551,15 @@ sdl_ready:
     }
     if (is("video.aa")) {
       ds::gpu::Renderer3D& r3 = nds.gpu3d.renderer();
-      if (*r3.gpu_api() && aa_on(v) != r3.aa()) warm_gpu3d(aa_on(v), static_cast<ds::u32>(std::max(1, gpu3d_scale)), true);   // the raster is rebuilt for it at the next frame
+      if (*r3.gpu_api() && aa_on(v) != r3.aa()) warm_gpu3d(aa_on(v), gpu3d_scale2, true);   // the raster is rebuilt for it at the next frame
       apply_aa(nds, v);
       return;
     }
     if (is("video.colour")) { apply_colour(nds, v); return; }
-    if (is("video.gpu3d")) { std::string why; if (on) warm_gpu3d(nds.gpu3d.renderer().aa(), static_cast<ds::u32>(std::max(1, gpu3d_scale)), true); if (!nds.gpu3d.renderer().set_gpu(on, &why)) { std::fprintf(stderr, "gpu3d: unavailable (%s), drawing on the CPU\n", why.c_str()); gpu3d_note = why.empty() ? "?" : why; } return; }
+    if (is("video.gpu3d")) { std::string why; if (on) warm_gpu3d(nds.gpu3d.renderer().aa(), gpu3d_scale2, true); if (!nds.gpu3d.renderer().set_gpu(on, &why)) { std::fprintf(stderr, "gpu3d: unavailable (%s), drawing on the CPU\n", why.c_str()); gpu3d_note = why.empty() ? "?" : why; } return; }
     if (is("video.gpu3d_scale")) {
-      gpu3d_scale = std::atoi(v.c_str());
-      if (*nds.gpu3d.renderer().gpu_api()) warm_gpu3d(nds.gpu3d.renderer().aa(), static_cast<ds::u32>(std::max(1, gpu3d_scale)), true);
+      gpu3d_scale2 = scale2_of(std::atof(v.c_str()));
+      if (*nds.gpu3d.renderer().gpu_api()) warm_gpu3d(nds.gpu3d.renderer().aa(), gpu3d_scale2, true);
       return;
     }
     if (is("video.gpu_present")) { host.reopen_wanted = true; return; }
@@ -4608,12 +4618,12 @@ sdl_ready:
       // The raster follows the setting and the windows (rebuilt at its next frame; frames in between show at the old scale).
       {
         ds::gpu::Renderer3D& r3 = nds.gpu3d.renderer();
-        const ds::u32 want = gpu3d_scale_now(gpu3d_scale, display, display2, dual_window);
-        if (want != gpu3d_scale_asked) {
+        const ds::u32 want = gpu3d_scale2_now(gpu3d_scale2, display, display2, dual_window);
+        if (want != gpu3d_scale2_asked) {
           if (*r3.gpu_api()) warm_gpu3d(r3.aa(), want, paused);
-          gpu3d_scale_asked = want;
+          gpu3d_scale2_asked = want;
         }
-        r3.set_gpu_scale2(2 * want);
+        r3.set_gpu_scale2(want);
       }
       const bool merge3d = merge_env >= 0 ? merge_env != 0 : nds.gpu3d.renderer().gpu_scale2() > 2 || nds.gpu3d.renderer().gpu_merge_at_1x();
       nds.gpu.set_split3d_present(merge3d && display.merge3d_ok() && (!dual_window || display2.merge3d_ok()));
@@ -4937,7 +4947,7 @@ sdl_ready:
             }
             ds::sdl::Merge3D::Screen& m = merge.s[s];
             m.words = sf[s].words; m.coords = sf[s].coords; m.lines = sf[s].lines; m.scrolled = sf[s].scrolled;
-            m.view = layer.view; m.scale = layer.scale2 / 2; m.wait = layer.wait; m.gen = layer.gen; m.drawn = layer.drawn; m.live = sf[s].live;
+            m.view = layer.view; m.scale2 = layer.scale2; m.wait = layer.wait; m.gen = layer.gen; m.drawn = layer.drawn; m.live = sf[s].live;
             m.later = layer.later; m.job = layer.job; m.from = layer.from;
             if (check && layer.scale2 == 2) { merge_expect[s].resize(ds::SCREEN_W * ds::SCREEN_H); nds.gpu.merge_split3d(s, merge_expect[s].data()); m.expect = merge_expect[s].data(); }
           }

@@ -164,10 +164,10 @@ public:
     for (int i = 0; i < nviews_; ++i) if (views_[i].shown && views_[i].screen == screen) { out = views_[i].rect; return true; }
     return false;
   }
-  // The largest whole scale a shown view reaches, rounded up (a 640x480 view: 3): no finer 3D image shows more on this window.
-  int max_view_scale() const {
-    int m = 1;
-    for (int i = 0; i < nviews_; ++i) if (views_[i].shown) m = std::max({m, (views_[i].rect.w + static_cast<int>(SCREEN_W) - 1) / static_cast<int>(SCREEN_W), (views_[i].rect.h + static_cast<int>(SCREEN_H) - 1) / static_cast<int>(SCREEN_H)});
+  // The largest scale a shown view reaches in half units, rounded up (a 640x480 view: 5, 2.5x): no finer 3D image shows more on this window.
+  int max_view_scale2() const {
+    int m = 2;
+    for (int i = 0; i < nviews_; ++i) if (views_[i].shown) m = std::max({m, (2 * views_[i].rect.w + static_cast<int>(SCREEN_W) - 1) / static_cast<int>(SCREEN_W), (2 * views_[i].rect.h + static_cast<int>(SCREEN_H) - 1) / static_cast<int>(SCREEN_H)});
     return m;
   }
   // Colour correction for the Vulkan present to apply as it uploads the

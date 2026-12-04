@@ -32,7 +32,7 @@ struct Merge3D {
     const u32* lines = nullptr;
     bool scrolled = false;           // some line has BG0's X offset in bits 20-28 of its `lines` word
     u64 view = 0;
-    u32 scale = 1;
+    u32 scale2 = 2;                  // the layer's scale in half units (Layer3D::scale2)
     gpu::Raster3D* wait = nullptr;   // Layer3D::wait: layer_wait(gen) before the submit
     u64 gen = 0;
     u64 drawn = 0;                   // Layer3D::drawn: the frame that drew the image (0: not told, `gen` then)
