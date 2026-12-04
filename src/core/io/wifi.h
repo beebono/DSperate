@@ -44,6 +44,9 @@ public:
     mp_ = mp;
     if (mp_ && on_) mp_->begin();
   }
+  // After a loaded state or a reset, which change the radio behind the power switch: the transport hears
+  // of the radio only from the switch, so it is told again.
+  void retell_transport() { if (!mp_) return; if (on_) mp_->begin(); else mp_->end(); }
   void set_net_driver(NetDriver* net) { net_ = net; }
   // Frames actually put on the air, not just radio power-on. Diagnostic
   // only; not in save state.

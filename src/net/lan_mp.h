@@ -51,6 +51,10 @@ public:
 
   bool ok() const { return inited_; }
   bool active() const { return active_; }
+  // A session somebody else is in. A guest is in one from the moment it joins; a host with nobody in its
+  // session is playing alone with the door open, and a frontend need take nothing away from it yet
+  // (save states, fast forward, the pausing menu). After Squirbie's "hbfam".
+  bool live() const { return active_ && (!is_host_ || num_players_ > 1); }
   bool is_host() const { return is_host_; }
   const std::string& error() const { return err_; }
 

@@ -3775,7 +3775,12 @@ sdl_ready:
       } else {
         VLOG("lan: %s, player %d\n", lan->is_host() ? "hosting" : "joined", lan->my_id());
         nds.io.wifi.set_transport(lan.get());
-        net_live = true;
+        // Hosting with nobody in the session is not a live session (LanMp::live). net.mode = auto hosts
+        // whenever nobody else is on the LAN yet, so a player alone would otherwise lose save states, fast
+        // forward, speed, frameskip, reset and the pausing menu for the whole game. The guest watch in the
+        // frame loop makes the host live when the first guest joins and gives it all back when the last leaves.
+        net_live = lan->live();
+        if (!net_live) std::fprintf(stderr, "lan: hosting, nobody has joined: single play until a guest does\n");
       }
     }
 
@@ -4202,6 +4207,7 @@ sdl_ready:
                                   : autoload_path(nds, session.states_dir, cfg.flag("emu.autoload", false));
         !a.empty() && load_state_file(nds, a, loaded_layout, got_layout)) {
       std::fprintf(stderr, "state: autoloaded %s\n", a.c_str());
+      nds.io.wifi.retell_transport();
       session.refresh_analog(nds, cfg);
       apply_loaded_layout();
       sd_note_toast();
@@ -4247,6 +4253,7 @@ sdl_ready:
         flush_save();   // what the game has written so far reaches its file before the state replaces the memory
         // A load leaves the menu too: the player wants to see where they landed.
         if (load_state_file(nds, state_path(nds, session.states_dir, menu.slot()), loaded_layout, got_layout)) {
+          nds.io.wifi.retell_transport();   // a host alone may load; the state carries the radio
           session.refresh_analog(nds, cfg);
           apply_loaded_layout();
           sd_note_toast();
@@ -4292,6 +4299,7 @@ sdl_ready:
         if (!boot_firmware || nds.dsi) nds.setup_direct_boot();
         if (nds.dsi && dsi_title_lo && !dsi_menu) nds.dsi_autoload(dsi_title_lo);
         mp_ever = false;
+        nds.io.wifi.retell_transport();   // a host alone may reset; the radio is off again
 #if DSPERATE_CHEEVOS
         if (cheevos_on) cheevos.reset();
 #endif
@@ -4315,6 +4323,27 @@ sdl_ready:
     SDL_Event e;
     input.set_menu_open(menu.open());
     while (SDL_PollEvent(&e)) input.handle(e, display, dual_window ? &display2 : nullptr);
+#if DSPERATE_NET
+    // Guest watch: a host is live only while a guest is in its session. set_net_mode decides that once,
+    // when the session comes up; this follows it. The first guest in takes save states, fast forward,
+    // frameskip, speed and reset away as a session from the start would, and an open pause menu stops
+    // pausing and becomes the overlay (the machine cannot stop under a peer); the last one out gives it all
+    // back. Checked before this frame's hotkeys, so a state saved as the guest arrives is refused.
+    if (lan && lan->is_host() && lan->live() != net_live) {
+      net_live = !net_live;
+      if (net_live) take_away_for_session();
+      else give_back_after_session();
+      menu.set_network_session(net_live);
+      if (menu.open()) {
+        if (net_live) { set_paused(false); display.set_page(true); }
+        else set_paused(true);
+        menu_dirty = true;
+      }
+      std::fprintf(stderr, net_live ? "lan: a guest joined: no save states, fast forward, speed, frameskip or reset until the last one leaves\n"
+                                    : "lan: the last guest left: single play again\n");
+      net_toast(net_live ? tr("PLAYER JOINED") : tr("PLAYER LEFT"), net_live ? tr("SAVE STATES ARE OFF") : tr("SAVE STATES ARE BACK"), TOAST_INFO_FRAMES);
+    }
+#endif
     for (ds::sdl::Action a : input.take_actions()) {
       using A = ds::sdl::Action;
       switch (a) {
@@ -4394,6 +4423,7 @@ sdl_ready:
         if (log.writing()) { std::fprintf(stderr, "state: not while recording\n"); break; }
         flush_save();   // as the menu's load
         if (load_state_file(nds, state_path(nds, session.states_dir, state_slot), loaded_layout, got_layout)) {
+          nds.io.wifi.retell_transport();   // as the menu's load
           session.refresh_analog(nds, cfg);
           apply_loaded_layout();
           audio.clear();
@@ -4474,6 +4504,12 @@ sdl_ready:
 #if DSPERATE_CHEEVOS
       // Paused: no frame to evaluate, but idle() still works the queue (pending unlock, token refresh).
       if (cheevos_on) { cheevos.idle(); cheevos_catch_up(); cheevos_show(); cheevos_menu_follow(); }
+#endif
+#if DSPERATE_NET
+      // A host alone really stops behind its menu, but keeps its door open: it still beacons and answers
+      // a guest joining, and the guest watch above then lifts the pause. Without this a paused host is
+      // invisible, and a second player's auto would host a session of its own.
+      if (lan && lan->is_host()) lan->process();
 #endif
       SDL_Delay(10);
       continue;
@@ -4741,8 +4777,9 @@ sdl_ready:
     }
     // LAN session: spread the frame's emulation across its period in 1 ms
     // slices ending just before the pacer's deadline, so a peer's CMD is
-    // answered within a slice.
-    if (lan && !fast) {
+    // answered within a slice. Only while live: a host alone has nobody to answer, and the slices (one
+    // console frame long whatever emu.speed says) would hold it to 100% speed and run up frameskip's debt.
+    if (lan && net_live && !fast) {
       const Uint64 frame_end = std::max(pacer.next(), SDL_GetPerformanceCounter() - static_cast<Uint64>(frame_ns * ticks_per_ns / 2)) + static_cast<Uint64>(frame_ns * ticks_per_ns);
       constexpr u64 slice = ds::ARM9_CLOCK_HZ / 1000;
       constexpr int slices = static_cast<int>(ds::CYCLES_PER_FRAME / slice) + 1;

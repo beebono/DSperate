@@ -25,6 +25,7 @@ int main() {
   CHECK(guest.begin_join("guest", "127.0.0.1"));
   for (int i = 0; i < 20; ++i) { CHECK(guest.step_join(0) == 0); guest.process(); CHECK(!guest.idle_wait(2)); CHECK(!guest.host_frame_queued()); }
   if (!host.start_host("host", 4)) { std::fprintf(stderr, "lan_mp: port 7064 is taken here, skipped (%s)\n", host.error().c_str()); return 0; }
+  CHECK(host.active() && !host.live());
   int joined = 0;
   for (int i = 0; i < 3000 && joined == 0; ++i) {
     host.process();
@@ -34,6 +35,8 @@ int main() {
     guest.process(); guest.idle_wait(2);
   }
   CHECK(joined == 1);
+  // A host alone is not in a live session; a guest is from the moment it joins.
+  CHECK(host.live() && guest.live());
   CHECK(guest.my_id() == 1);
   pump(host, guest);
 
@@ -140,6 +143,9 @@ int main() {
   CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count() < 10);
 
   guest.end_session();
+  for (int i = 0; i < 100 && host.live(); ++i) { host.process(); nap(2); }
+  CHECK(!host.live() && host.active());             // the last guest left: the host plays alone again
+  CHECK(!guest.live());
   host.end_session();
   std::puts("lan_mp: ok");
   return 0;
