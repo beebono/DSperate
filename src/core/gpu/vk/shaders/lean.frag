@@ -20,6 +20,8 @@ layout(location = 1) in vec3 v_rgb;   // the vertices' colour and texture coordi
 layout(location = 2) in vec2 v_st;
 layout(location = 3) noperspective in float v_z;
 layout(location = 4) in float v_zp;
+layout(location = 5) noperspective in float v_fogn;   // the colour's share under a fog by vertex (lean.vert), Z-buffer mode
+layout(location = 10) in float v_fogp;                // ... W-buffer mode
 // The polygon's words, made ready by the vertex stage (lean.vert poly_out): on the G52 every operation here is paid
 // per pixel, and unpacking the record's fields was 6% of a 4x frame.
 layout(location = 6) flat in ivec4 v_pb;   // the texcoord range: s and t min, s and t max
@@ -68,6 +70,8 @@ layout(constant_id = 7) const bool ds_msr = false;
 // that mode, and the other is never interpolated. Read by the frame's flag, both were: with the edge varying
 // below, 0.8-0.9 ms of the G52's 4x frame in Spirit Tracks and Phantom Hourglass.
 layout(constant_id = 8) const bool ds_wdepth = false;
+// The pipelines of a frame fogged by vertex (vk_lean.cpp Impl::vfog, pipe_vf). False: none of the fog's code, and its varying unread.
+layout(constant_id = 9) const bool ds_vfog = false;
 #include "ds_shade.glsl"
 
 
@@ -129,6 +133,17 @@ void main() {
   // (A floor, not the value sent out just under a half lower for the attachment to round: a conversion may land
   // either side of a half, and on the host it did.)
   col = floor(col + 1e-3);
+  // Fog by vertex (vk_lean.cpp Impl::vfog; ds_vfog): the polygon's own colour mixed with the fog's by the share
+  // lean.vert worked out at the vertices, before any blend, where the DS fogs the finished pixel by its depth.
+  // A translucent pixel is fogged only over a pixel that carries the fog flag (below), as the DS keeps the flag.
+  vec3 col_fog = vec3(0.0);
+  if (ds_vfog) {   // on the colour cut off, as the DS fogs its 6-bit pixel, and cut off again
+    vec3 fogc = vec3(uvec3(pc.f.fog_rgb, pc.f.fog_rgb >> 8, pc.f.fog_rgb >> 16) & 63u);
+    col_fog = floor((col - fogc) * (ds_wdepth ? v_fogp : v_fogn) + (fogc + 1e-3));
+  }
+#ifndef DS_FETCH
+  if (ds_vfog) col = col_fog;
+#endif
 #ifdef DS_POLY_DEBUG
   // DS_R3D_POLYDUMP (render3d.cpp poly_dump; tools/polydump.sh builds these stages): the polygon's number for the colour.
 #if DS_POLY_DEBUG == 2
@@ -144,7 +159,11 @@ void main() {
   // blended, alpha the larger. The fog flag is kept only if the pixel beneath had it.
   vec4 dst = subpassLoad(fb_col);
   uint dab = uint(dst.a * 255.0 + 0.5), dfog = 0u;
-  if (ds_raw) { dfog = dab & 0x80u & (fogbit << 7); dab &= 0x1Fu; o_col.a = float(alpha | dfog) * (1.0 / 255.0); }
+  if (ds_raw) {
+    dfog = dab & 0x80u & (fogbit << 7); dab &= 0x1Fu;
+    if (ds_vfog && dfog != 0u) { col = col_fog; col_out = col; }
+    o_col = vec4(col_out, float(alpha | dfog)) * (1.0 / 255.0);
+  }
   if (dab != 0u) {
     vec3 c = col_out;
     if ((pc.f.dispcnt & 8u) != 0u) c = floor(mix(dst.rgb * 255.0, col, float(alpha + 1u) * (1.0 / 32.0)) + 1e-3);   // cut off again: the DS's shift (the 1e-3 covers the byte's float error)

@@ -176,6 +176,24 @@ struct Lean::Impl {
   // has it). The draw covers the 8x8-pixel tiles such polygons reach in place of the frame. DS_LEAN_FOG_TILES=0:
   // the whole frame.
   bool fog_tiles = true;
+  // Fog by vertex, in the direct output with the record's own bytes (raw): the density worked out at each vertex
+  // (lean.vert) and interpolated, the fog mixed into the polygon's colour in its own draw (lean.frag ds_vfog), and no
+  // fog draw after. That draw reads every fogged pixel's colour and depth back from the tile and rewrites it: 4.5 ms
+  // of Golden Sun: Dark Dawn's 4x frame on the G52 (2 ms for a draw that only copies, 2.5 for the table). GPU time,
+  // 4x: Golden Sun 20.1 -> 17.1 ms, Dragon Ball: Origins 13.5 -> 9.9, Legend of Kay 11.3 -> 9.0, Spirit Tracks
+  // 10.2 -> 8.9; 2.5x: 0.6-1.5 less. Below the direct output the fog is part of a pass that runs anyway, and by
+  // vertex it measured level or slower (2x: Golden Sun 8.1 -> 8.8), so those keep the DS's.
+  // Not the DS's picture: a polygon across a bend of the table is fogged in a straight line between its vertices
+  // (Legend of Kay's sea: 12% of a frame's pixels 4 to 8 of 63 levels foggier), and a translucent polygon over a
+  // fogged pixel is fogged by its own depth, not the pixel's. The density at the fragment's own depth has not the
+  // first, and with the table read per pixel cost what the fog draw does.
+  // A frame that fogs alpha alone (DISP3DCNT bit 6) or towards an alpha under 31 keeps the fog draw: a pixel's alpha
+  // is what the translucent draws blend by. DS_LEAN_VFOG=0: off.
+  // The pixels' fog flags are kept as the fog draw has them (alpha bit 7), so a translucent pixel is fogged only over
+  // a pixel that carries one, as on the DS. The crack fill's pass, which writes the record, leaves the flag out.
+  // Its fragment stages are sets of their own (pipe_vf), so every other frame's are as they were: with the fog's
+  // two operations and its varying in every stage, Super Mario 64 DS's 4x frame was 12.0 -> 13.4 ms.
+  bool vfog = false;
   // The one-pass translucent stage and the shadow's without discards, tests first (lean.frag DS_NODISCARD), for the
   // polygons that discard nothing: P_TRANS_ONE_ND, P_TRANS_ONE_DW_ND and P_SHADOW_ND, where the tile is the record
   // and the shader blends as the DS does. DS_LEAN_NODISCARD=1 or 2: on (see where it is read).
@@ -255,6 +273,8 @@ struct Lean::Impl {
   VkRenderPass rp_nm = VK_NULL_HANDLE;
   VkFramebuffer fb_nm[kSlots] = {};
   VkPipeline pipe_nm[2][2][2][P_COUNT] = {}, pipe_fog_nm[2] = {};
+  VkPipeline pipe_vf[2][2][2][P_COUNT] = {}, pipe_vf_nm[2][2][2][P_COUNT] = {};   // the sets of a frame fogged by vertex (Impl::vfog; lean.frag ds_vfog), built after the others
+  std::atomic<bool> vfog_ready{false};
   VkPipeline pipe[2][2][2][P_COUNT] = {};   // [toon: the frame has mode-2 polygons][wbuffer][depth-equal][kind]
   // The set without mode-2 shading ([0]) is built on a thread after create()
   // (the toon set draws any frame meanwhile), for the kinds that shade colour
@@ -328,6 +348,7 @@ struct Lean::Impl {
     for (u32 i = 0; i < kSlots; ++i) if (fence_live[i]) { a.vkWaitForFences(vk->dev, 1, &fence[i], VK_TRUE, ~0ull); fence_live[i] = false; }
     for (auto& tn : pipe) for (auto& wb : tn) for (auto& row : wb) for (auto& p : row) if (p) a.vkDestroyPipeline(vk->dev, p, nullptr);
     for (auto& tn : pipe_nm) for (auto& wb : tn) for (auto& row : wb) for (auto& p : row) if (p) a.vkDestroyPipeline(vk->dev, p, nullptr);
+    for (auto* set : {&pipe_vf, &pipe_vf_nm}) for (auto& tn : *set) for (auto& wb : tn) for (auto& row : wb) for (auto& p : row) if (p) a.vkDestroyPipeline(vk->dev, p, nullptr);
     for (VkPipeline p : pipe_fog_nm) if (p) a.vkDestroyPipeline(vk->dev, p, nullptr);
     for (VkFramebuffer f : fb_nm) if (f) a.vkDestroyFramebuffer(vk->dev, f, nullptr);
     if (rp_nm) a.vkDestroyRenderPass(vk->dev, rp_nm, nullptr);
@@ -598,6 +619,8 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
     VkImageViewCreateInfo vi{}; vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO; vi.image = d.pre.img; vi.viewType = VK_IMAGE_VIEW_TYPE_2D; vi.format = VK_FORMAT_R8G8B8A8_UNORM; vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     if (a.vkCreateImageView(vk->dev, &vi, nullptr, &d.pren) != VK_SUCCESS) return fail("crack fill image view");
   }
+  // Fog by vertex needs the crack fill's pass: the pixels keep their fog flags to the end of the draw, and that pass drops them.
+  { const char* e = std::getenv("DS_LEAN_VFOG"); d.vfog = d.raw && d.pre.img && !(e && std::atoi(e) == 0); }
   if (d.down) {
     // The 1x record's pass: rec1 its one attachment, the frame's record image sampled.
     if (!d.res8[0]) return fail("a scale above 1 needs the record as an image (not the direct output)");
@@ -1000,7 +1023,7 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
   // blob, a fraction from the cache), which is written back once they exist.
   const auto t_pipes = std::chrono::steady_clock::now();
   // Explicit captures: the no-toon set is built by a thread that outlives this function.
-  auto pipeline = [&d, &a, vk, samples](bool toon, bool wbuf, bool eq, u32 kind, VkPipeline* out, bool nm = false) {
+  auto pipeline = [&d, &a, vk, samples](bool toon, bool wbuf, bool eq, u32 kind, VkPipeline* out, bool nm = false, bool vf = false) {
     VkPipelineShaderStageCreateInfo st[2]{};
     st[0].sType = st[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     // The mask clear is a full-screen triangle; it and the shadow prep touch the stencil only (no fragment stage).
@@ -1016,9 +1039,10 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
     st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = kind == P_OPAQUE_EARLY ? d.mod_frag_early : kind == P_TRANS_OPQ ? d.mod_frag_opq : (one || shadow_one) ? (nd ? d.mod_frag_fetch_nd : d.mod_frag_fetch) : trans_pass ? d.mod_frag_trans : d.mod_frag; st[1].pName = "main";
     // The set's constants and constant_id 8, ds_wdepth: the pipeline's depth mode (lean.frag's id word).
     const VkSpecializationInfo& base_si = (shadow_one || keep) ? d.shadow_si[(toon ? 2 : 0) + (nm ? 1 : 0)] : d.draw_si[(toon ? 2 : 0) + (nm ? 1 : 0)];
-    VkBool32 sc7[7]; std::memcpy(sc7, base_si.pData, 6 * sizeof(VkBool32)); sc7[6] = wbuf ? VK_TRUE : VK_FALSE;
-    VkSpecializationMapEntry me7[7]; std::memcpy(me7, d.draw_me, sizeof d.draw_me); me7[6] = {8, 6 * sizeof(VkBool32), sizeof(VkBool32)};
-    const VkSpecializationInfo si7{7, me7, sizeof sc7, sc7};
+    // And constant_id 9, ds_vfog: the sets of a frame fogged by vertex.
+    VkBool32 sc7[8]; std::memcpy(sc7, base_si.pData, 6 * sizeof(VkBool32)); sc7[6] = wbuf ? VK_TRUE : VK_FALSE; sc7[7] = vf ? VK_TRUE : VK_FALSE;
+    VkSpecializationMapEntry me7[8]; std::memcpy(me7, d.draw_me, sizeof d.draw_me); me7[6] = {8, 6 * sizeof(VkBool32), sizeof(VkBool32)}; me7[7] = {9, 7 * sizeof(VkBool32), sizeof(VkBool32)};
+    const VkSpecializationInfo si7{8, me7, sizeof sc7, sc7};
     st[1].pSpecializationInfo = &si7;
     const bool stencil_only = kind == P_MASK_CLEAR || kind == P_SHADOW_PREP;
     VkPipelineVertexInputStateCreateInfo vin{}; vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -1173,6 +1197,14 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
       if (!pipeline(false, wb != 0, eq != 0, k, &d.pipe[0][wb][eq][k])) { d.pipe[0][wb][eq][k] = VK_NULL_HANDLE; }
     }
     d.notoon_ready.store(true, std::memory_order_release);
+    // The sets of a frame fogged by vertex: until they are there such a frame keeps the fog draw.
+    if (d.vfog) {
+      for (u32 tn = 0; tn < 2; ++tn) for (u32 wb = 0; wb < 2; ++wb) for (u32 eq = 0; eq < 2; ++eq) for (u32 k = 0; k < P_COUNT; ++k) {
+        if (d.split && !pipeline(tn != 0, wb != 0, eq != 0, k, &d.pipe_vf_nm[tn][wb][eq][k], true, true)) return;
+        if (!pipeline(tn != 0, wb != 0, eq != 0, k, &d.pipe_vf[tn][wb][eq][k], false, true)) return;
+      }
+      d.vfog_ready.store(true, std::memory_order_release);
+    }
     d.dev->save_pipeline_cache();
   });
   self->ready_ = true;
@@ -1347,6 +1379,11 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   // fogged, and DISP3DCNT bit 7 goes off for the frame: the resolve skips
   // fog (and the GLES raster drops depth and fog bit, below). Exact.
   if ((f.dispcnt & 0x80u) && !(f.clear_attr & 0x8000u) && std::none_of(gp, gp + npoly, [](const GpuPoly& p) { return ((p.attr >> 15) & 1u) != 0u; })) f.dispcnt &= ~0x80u;
+  // This frame's fog by vertex (Impl::vfog): colour fog towards alpha 31, and something that starts a fogged pixel
+  // (the rear plane's bit or an opaque polygon's; translucent polygons alone fog nothing, and the frame keeps the
+  // plain sets and has no fog draw: the other of Golden Sun's two frames, 0.9 ms of its 4x frame).
+  const bool vfog = d.vfog && d.vfog_ready.load(std::memory_order_acquire) && (f.dispcnt & 0xC0u) == 0x80u && ((d.host_post.fog_color >> 16) & 0x1Fu) == 31u &&
+                    ((f.clear_attr & 0x8000u) || std::any_of(gp, gp + npoly, [](const GpuPoly& p) { return (p.attr & 0x8000u) && !(p.flags & (DS_PF_TRANSLUCENT | DS_PF_SHADOW | DS_PF_SHADOW_MASK)); }));
   // Which pipeline set: with mode-2 (toon / highlight) shading only if a polygon uses it (DS_TOON).
   const u32 toon = !d.notoon_ready.load(std::memory_order_acquire) || std::any_of(gp, gp + npoly, [](const GpuPoly& p) { return ((p.attr >> 4) & 3u) == 2u; }) ? 1u : 0u;
   const GpuVert* gv = d.host_verts.data();
@@ -1383,6 +1420,9 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   if (d.timing) { a.vkCmdResetQueryPool(cb, d.qpool, Impl::kTs * slot, Impl::kTs); a.vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, d.qpool, Impl::kTs * slot); }
   auto stamp = [&](u32 k) { if (d.timing_stages) a.vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, d.qpool, Impl::kTs * slot + k); };   // bottom of pipe: after the queue ahead, so the span is this frame's own
 
+  // The fog colour's 6-bit channels (the DS's 5 bits doubled, + 1 unless 0).
+  u32 fog6[3];
+  for (int k = 0; k < 3; ++k) { const u32 c5 = (d.host_post.fog_color >> (5 * k)) & 0x1Fu; fog6[k] = c5 ? c5 * 2u + 1u : 0u; }
   // Clear: the rear plane's colour and alpha; depth; stencil drawn where the rear plane has alpha.
   VkClearValue cv[8]{};
   {
@@ -1392,6 +1432,23 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
     if (d.raw) {   // the record's own bytes: the alpha itself, and no colour where there is none
       cv[0].color.float32[3] = static_cast<float>(ca | (((f.dispcnt & 0x80u) && (f.clear_attr & 0x8000u)) ? 0x80u : 0u)) / 255.f;   // bit 7: the rear plane's fog flag, in a frame that fogs
       if (!ca) cv[0].color.float32[0] = cv[0].color.float32[1] = cv[0].color.float32[2] = 0.f;
+      if (vfog) {
+        // No fog draw: a rear plane with the fog bit is cleared to its fogged colour (one depth, so
+        // one density: lean_fog.frag's rear_fog and its fog of a drawn pixel, on the clear values).
+        u32 r[3] = {c & 0x3Fu, (c >> 8) & 0x3Fu, (c >> 16) & 0x3Fu}, a5 = ca;
+        if (f.clear_attr & 0x8000u) {
+          const GpuPost& ps = d.host_post;
+          u32 z = f.clear_depth & 0xFFFFFFu, id = 0, frac = 0;
+          if (z >= ps.fog_offset) { z = ((z - ps.fog_offset) >> 2) << ps.fog_shift; id = z >> 17; if (id >= 32u) id = 32u; else frac = z & 0x1FFFFu; }
+          u32 dn = static_cast<u32>((u64{ps.density[id]} * (0x20000u - frac) + u64{ps.density[id + 1u]} * frac) >> 17);
+          if (dn >= 127u) dn = 128u;
+          a5 = (31u * dn + ca * (128u - dn)) >> 7;
+          for (int k = 0; k < 3; ++k) r[k] = (fog6[k] * dn + r[k] * (128u - dn)) >> 7;
+        }
+        if (!a5) r[0] = r[1] = r[2] = 0u;
+        for (int k = 0; k < 3; ++k) cv[0].color.float32[k] = static_cast<float>(r[k]) / 255.f;
+        cv[0].color.float32[3] = static_cast<float>(a5 | ((f.clear_attr & 0x8000u) ? 0x80u : 0u)) / 255.f;   // the flag stays: a translucent pixel is fogged over a fogged one
+      }
     }
     if (d.mshw) for (int k = 0; k < 3; ++k) cv[0].color.float32[k] = ca ? cv[0].color.float32[k] + 192.25f / 255.f : 0.f;   // drawn: + 192; undrawn: nothing (lean_msdec.frag)
     const float cz = static_cast<float>(f.clear_depth & 0xFFFFFF);
@@ -1411,13 +1468,14 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   else cv[4].color.uint32[0] = 0u;
   static const u32 skip = std::getenv("DS_LEAN_SKIP") ? static_cast<u32>(std::strtoul(std::getenv("DS_LEAN_SKIP"), nullptr, 16)) : 0u;   // DS_LEAN_SKIP (bisect): pass kinds below; bit 13: no edge-marking draw
   stamp(1);
-  VkRenderPassBeginInfo rbi{}; rbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO; const bool nm = d.split && !marking; VkPipeline (*const P)[2][2][P_COUNT] = nm ? d.pipe_nm : d.pipe;
+  VkRenderPassBeginInfo rbi{}; rbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO; const bool nm = d.split && !marking; VkPipeline (*const P)[2][2][P_COUNT] = vfog ? (nm ? d.pipe_vf_nm : d.pipe_vf) : nm ? d.pipe_nm : d.pipe;
   rbi.renderPass = d.mshw ? d.rp_hw[marking ? 1 : 0][(f.dispcnt & 128u) ? 1 : 0] : marking ? d.rp_keep : nm ? d.rp_nm : d.rp; rbi.framebuffer = nm ? d.fb_nm[slot] : d.fb[slot]; rbi.renderArea = {{0, 0}, {W, H}}; rbi.clearValueCount = d.mshw ? 8 : (d.mark && d.msaa) ? 6 : d.mark ? 5 : 4; rbi.pClearValues = cv;
   a.vkCmdBeginRenderPass(cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
   a.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 1, &d.set[slot], 0, nullptr);
   if (d.fetch) a.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 1, 1, &d.set_in[slot], 0, nullptr);   // binding 3: the tile's colour
   GpuFrame fp = f; fp.scale2 = FS2;
   if (marking) fp.flags2 |= DS_FF2_EDGEMARK;
+  if (vfog) { fp.flags2 |= DS_FF2_VFOG; fp.fog_rgb = fog6[0] | (fog6[1] << 8) | (fog6[2] << 16); }
   fp.flags2 |= DS_FF2_CENTRE;   // polygons of four or more vertices as fans around their centre (lean.vert)
   a.vkCmdPushConstants(cb, d.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(GpuFrame), &fp);
   u32 draws = 0;
@@ -1624,8 +1682,8 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   }
   if (npoly > first_ordered) std::memcpy(out_p + first_ordered, gp + first_ordered, sizeof(GpuPoly) * (npoly - first_ordered));
   if (npoly) d.dev->flush(d.polys[slot], 0, sizeof(GpuPoly) * npoly);
-  if (d.raw && !(f.dispcnt & 128u)) {
-    // The tile is the record already and nothing fogs: no last draw.
+  if (d.raw && (!(f.dispcnt & 128u) || vfog)) {
+    // The tile is the record already and nothing fogs, or the polygons' draws fogged it (Impl::vfog): no last draw.
   } else if (d.direct) {   // the tile into the record, fogged in frames that fog (kind 9, as the resolve it replaces)
     a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (nm ? d.pipe_fog_nm : d.pipe_fog)[(f.dispcnt & 128u) ? 1 : 0]); a.vkCmdSetScissor(cb, 0, 1, &whole);
     if (d.raw && d.fog_tiles && !(f.clear_attr & 0x8000u)) {

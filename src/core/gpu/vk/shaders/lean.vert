@@ -19,6 +19,7 @@
 #include "vk_layout.h"
 layout(std430, binding = 0) readonly buffer Polys { GpuPoly polys[]; };
 layout(std430, binding = 1) readonly buffer Verts { GpuVert verts[]; };
+layout(std430, binding = 3) readonly buffer Post { GpuPost ps; };
 layout(push_constant) uniform PC { GpuFrame f; } pc;
 layout(location = 0) flat out uint v_poly;   // the polygon
 // The vertex's 9-bit colour and 12.4 texture coordinates, perspective-correct.
@@ -26,6 +27,10 @@ layout(location = 1) out vec3 v_rgb;
 layout(location = 2) out vec2 v_st;
 layout(location = 3) noperspective out float v_z;    // DS z, linear across the screen (Z-buffer mode)
 layout(location = 4) out float v_zp;                 // DS depth, perspective-correct (W-buffer mode)
+// How much of the polygon's colour the fog leaves at the vertex, 1 to 0, in a frame fogged by vertex (DS_FF2_VFOG;
+// below), interpolated as the frame's depth is: read by that frame's fragment stages alone (lean.frag ds_vfog).
+layout(location = 5) noperspective out float v_fogn;   // Z-buffer mode
+layout(location = 10) out float v_fogp;                // W-buffer mode
 // The polygon's words the fragment stage shades by, so it loads nothing of the polygon itself (the G52's fragment stage is bound by its load/store unit, and the record's fields were six of its ten cycles).
 layout(location = 6) flat out ivec4 v_pb;   // the texcoord range: s and t min, s and t max (a clamped axis: within the texture)
 layout(location = 7) flat out ivec4 v_wrap; // texel = min(c & mask, fold - (c & mask)): mask.st, fold.st
@@ -36,6 +41,19 @@ layout(location = 8) flat out ivec4 v_tex;  // arena offset, width, blend mode |
 // coordinate against each side that is one (0 on the side, 1 at the vertex across; a side inside the polygon
 // holds 1 throughout). The DS marks a polygon's edge pixels alone, not where its texture cuts texels out.
 layout(location = 9) noperspective out vec3 v_edge;
+// The DS's fog density at a depth (lean_fog.frag's): the table's two entries around it, 0-128.
+float fog_density(uint z) {
+  uint id, frac;
+  if (z < ps.fog_offset) { id = 0u; frac = 0u; }
+  else {
+    z -= ps.fog_offset;
+    z = (z >> 2) << ps.fog_shift;
+    id = z >> 17;
+    if (id >= 32u) { id = 32u; frac = 0u; } else frac = z & 0x1FFFFu;
+  }
+  uint d = ((ps.density[id] * (0x20000u - frac)) + (ps.density[id + 1u] * frac)) >> 17;
+  return d >= 127u ? 128.0 : float(d);
+}
 void poly_out(GpuPoly p) {
   uint pa = (p.attr >> 16) & 0x1Fu;
   uint fogbit = ((pc.f.dispcnt & 128u) != 0u && (p.attr & 0x8000u) != 0u) ? 1u : 0u;
@@ -65,7 +83,7 @@ void main() {
   // Phantom Hourglass's sea and clouds. A polygon inside one column or row of the raster's pixels
   // keeps the fan from its first vertex.
   // A wireframe polygon (alpha 0) is left out (the DS draws its outline only).
-  if (((p.attr >> 16) & 0x1Fu) == 0u && (p.flags & (DS_PF_SHADOW | DS_PF_SHADOW_MASK)) == 0u) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); v_poly = 0u; v_rgb = vec3(0); v_st = vec2(0); v_z = 0.0; v_zp = 0.0; return; }
+  if (((p.attr >> 16) & 0x1Fu) == 0u && (p.flags & (DS_PF_SHADOW | DS_PF_SHADOW_MASK)) == 0u) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); v_poly = 0u; v_rgb = vec3(0); v_st = vec2(0); v_z = 0.0; v_zp = 0.0; v_fogn = 1.0; v_fogp = 1.0; return; }
   bool cfan = (pc.f.flags2 & DS_FF2_CENTRE) != 0u && p.nverts >= 4u;
   if (cfan) {
     float gs0 = float(max(pc.f.scale2, 2u)) * 0.5;
@@ -73,7 +91,7 @@ void main() {
     for (uint j = 0u; j < p.nverts; ++j) { vec2 gp = floor(vec2(float(verts[p.first_vert + j].fx), float(verts[p.first_vert + j].fy)) * gs0 / 16.0); lo = min(lo, gp); hi = max(hi, gp); }
     if (lo.x == hi.x || lo.y == hi.y) cfan = false;
   }
-  if (cfan ? tri >= p.nverts : tri + 2u >= p.nverts) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); v_poly = 0u; v_rgb = vec3(0); v_st = vec2(0); v_z = 0.0; v_zp = 0.0; return; }
+  if (cfan ? tri >= p.nverts : tri + 2u >= p.nverts) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); v_poly = 0u; v_rgb = vec3(0); v_st = vec2(0); v_z = 0.0; v_zp = 0.0; v_fogn = 1.0; v_fogp = 1.0; return; }
   // The fan triangle's three vertices; this one is vt.
   GpuVert ta = verts[p.first_vert], tb = verts[p.first_vert + tri + 1u], tc = verts[p.first_vert + tri + 2u];
   if (cfan) {
@@ -150,6 +168,13 @@ void main() {
   }
   v_rgb = vec3(float(vt.r), float(vt.g), float(vt.b));
   v_st = vec2(float(vt.s), float(vt.t)) - st_off;
+  // Fog by vertex (DS_FF2_VFOG, vk_lean.cpp Impl::vfog): the density at the vertex's own depth (a fan's centre: at
+  // its mean), interpolated as the depth is. The table is linear between entries, so a polygon that lies within one
+  // step of it is fogged as the DS fogs it; a large one that runs across steps where the slope changes (water to the
+  // horizon) takes the fog in a straight line between its vertices, up to 8 of 63 levels early on Legend of Kay's sea.
+  float fk = ((pc.f.flags2 & DS_FF2_VFOG) != 0u && (p.attr & 0x8000u) != 0u) ? 1.0 - fog_density(uint(z)) * 0.0078125 : 1.0;
   v_z = z;
   v_zp = z;
+  v_fogn = fk;
+  v_fogp = fk;
 }
