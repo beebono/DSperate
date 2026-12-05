@@ -85,7 +85,8 @@ struct Block {
   u64  span_hash;
   u8   owner;        // index into Runtime::cpus
   bool dead;
-  bool pooled;       // in Runtime::block_pool (freed by arena reset), not heap
+  bool reclaimed;    // its stretch is being reclaimed (Runtime::reclaim, in passing)
+  u32  stretch;      // index into Runtime::stretches
   // Park-and-revive: a killed block keeps code, guest bytes, overwritten entry
   // bytes and timing stamp; matching guest bytes later revive it.
   u32  entry_words[3];
@@ -167,6 +168,30 @@ struct Runtime {
   size_t pos = 0;              // where the next block's hot section goes
   size_t cold_pos = 0;         // the stretch's cold sections start here; [pos, cold_pos) is free
   size_t next = 0;             // arena past this was never in a stretch
+  // When the arena or the block table is full, the stretches with the fewest
+  // live blocks are emptied and filled again (runtime.cpp, reclaim()), so a
+  // long session never drops every translation at once. For that each stretch
+  // knows its blocks, the fastmem sites in them and the links other blocks
+  // have into it: a link is a `b` patched over a `bl link`, and is put back
+  // before the code it jumps to goes.
+  struct FmRel { u32 fault, patch, resume; u64 guest; };
+  struct FmBlock { const u8* entry; u32 size; u32 first; u32 count; };
+  struct LinkIn { u8* site; u32 orig; u32 from; u32 from_gen; };   // from: the site's stretch, as it was (gen)
+  struct Stretch {
+    u32 gen = 0;       // times reclaimed
+    u32 live = 0;      // blocks not dead
+    bool free = false; // emptied, waiting in free_stretches
+    bool doomed = false;
+    std::vector<Block*> blocks;
+    std::vector<LinkIn> links_in;
+    std::vector<FmBlock> fm_blocks;   // by entry, for the fault handler
+    std::vector<FmRel> fm_rels;
+  };
+  std::vector<Stretch> stretches;      // by (arena offset - stubs_end) / STRETCH
+  std::vector<u32> free_stretches;
+  u32    cur_stretch = 0;
+  size_t max_blocks = 0;               // Block records at most (DS_JIT_MAX_BLOCKS)
+  u32 stretch_at(const u8* p) const { return static_cast<u32>((static_cast<size_t>(p - arena) - stubs_end) / STRETCH); }
   size_t stubs_end = 0;        // arena below this is permanent
   bool   stubs_fast = false;   // the timing model the stubs were emitted for (g_fast_timing)
   bool   need_reset = false;   // reset at the next safe point
@@ -198,11 +223,8 @@ struct Runtime {
 
   // DS_FASTMEM: a faulting access site is patched to branch to its cold
   // page-table walk; fm_slow makes retranslations emit the walk directly.
-  // fm_blocks is sorted by entry for the fault handler. Cleared with the arena.
-  struct FmRel { u32 fault, patch, resume; u64 guest; };
-  struct FmBlock { const u8* entry; u32 size; u32 first; u32 count; };
-  std::vector<FmBlock> fm_blocks;
-  std::vector<FmRel> fm_rels;
+  // The sites are kept by stretch (Stretch::fm_blocks).
+  size_t fm_sites = 0;
   std::unordered_set<u64> fm_slow;                  // fm_key()s
   u64 fm_slow_bits[1024] = {};                      // hash prefilter for fm_slow
   static u32 fm_bit(u64 key) { return static_cast<u32>((key * 0x9E3779B97F4A7C15ull) >> 48); }
@@ -217,7 +239,8 @@ struct Runtime {
   u64 fm_faults = 0;
   std::vector<FmRel> fm_new;    // moved to fm_rels on block install
   std::deque<Block> block_pool;   // deque: stable addresses
-  size_t blocks_live = 0;         // since last reset; translate() resets at MAX_BLOCKS
+  std::vector<Block*> free_blocks;   // records of reclaimed blocks
+  size_t blocks_live = 0;         // Block records in use
   // host page -> blocks; span = lo | hi << 16 (page offsets) for store range tests.
   struct PageBlocks {
     std::vector<Block*> blocks;
