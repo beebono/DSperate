@@ -71,7 +71,8 @@ struct Block {
   u32  key;
   u8*  entry;
   u32  size;         // native bytes
-  u32  hot_size;     // cold section follows
+  u32  hot_size;     // at `entry`
+  u8*  cold;         // the cold section (size - hot_size bytes), at the far end of the stretch
   u32  guest_len;
   const u8* host_pages[2];   // 2 KB host pages (0-2 used)
   u32  npages;
@@ -157,7 +158,15 @@ struct JitCpu {
 struct Runtime {
   u8*    arena = nullptr;
   size_t cap = 0;
-  size_t pos = 0;
+  // The arena past the stubs is handed out in stretches of STRETCH bytes. Hot
+  // sections fill a stretch upward from its start and cold sections downward
+  // from its end, so the code a game runs is packed by the cache line and what
+  // it never fetches is elsewhere. A stretch is short enough that every
+  // hot/cold branch reaches (A64 tbz: +-32 KB).
+  static constexpr size_t STRETCH = 32u << 10;
+  size_t pos = 0;              // where the next block's hot section goes
+  size_t cold_pos = 0;         // the stretch's cold sections start here; [pos, cold_pos) is free
+  size_t next = 0;             // arena past this was never in a stretch
   size_t stubs_end = 0;        // arena below this is permanent
   bool   stubs_fast = false;   // the timing model the stubs were emitted for (g_fast_timing)
   bool   need_reset = false;   // reset at the next safe point
@@ -247,8 +256,10 @@ namespace backend {
 // Bytes the killed-block redirect overwrites; every block is at least this long.
 constexpr u32 ENTRY_PATCH = 12;
 void emit_stubs(Runtime& rt);
-// False when out of room (caller resets the arena).
-bool translate_block(JitCpu& jc, u32 key, u8* buf, size_t cap, Block& b, u32& size);
+// The hot section goes at buf and the cold section ends at cold_top; what is
+// between them is free. Sets b.hot_size, b.cold and b.size. False when the
+// block does not fit (the caller tries a new stretch, or resets the arena).
+bool translate_block(JitCpu& jc, u32 key, u8* buf, u8* cold_top, Block& b);
 void write_entry_redirect(u8* entry, u32 key, const u8* dispatch);
 bool fastmem_capable();
 void patch_link(u8* site, const u8* target);

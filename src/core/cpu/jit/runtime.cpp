@@ -36,7 +36,10 @@ namespace ds::jit {
 namespace {
 // 32-bit: A32 reaches the stubs with `b`/`bl` (+-32 MB).
 constexpr size_t ARENA_BYTES = sizeof(void*) >= 8 ? (64u << 20) : (32u << 20);
-constexpr size_t BLOCK_MARGIN = 64u << 10;    // max bytes one block may emit
+// A stretch with less room than this is left for a new one (the
+// backends want 1 KB for an instruction). Most blocks are a few hundred bytes;
+// a larger one that does not fit is translated again in a new stretch.
+constexpr size_t STRETCH_LEAST = 2048;
 // Bounds Block metadata growth (reset forced when reached).
 constexpr size_t MAX_BLOCKS = ARENA_BYTES / 4 * 3 / sizeof(Block);
 
@@ -199,7 +202,7 @@ void reset_arena() {
   r.fm_rels.clear();
   r.block_pool.clear();
   r.blocks_live = 0;
-  r.pos = r.stubs_end;
+  r.pos = r.cold_pos = r.next = r.stubs_end;
   r.need_reset = false;
   r.stats.flushes++;
 }
@@ -277,7 +280,10 @@ static void perf_map_add(const Block* b, bool arm9) {
   FILE* map = perf_map_file();
   if (!map) return;
   std::fprintf(map, "%llx %x jit%c_%08x%s\n", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(b->entry)),
-               b->size, arm9 ? '9' : '7', key_pc(b->key), key_thumb(b->key) ? "t" : "");
+               b->hot_size, arm9 ? '9' : '7', key_pc(b->key), key_thumb(b->key) ? "t" : "");
+  if (b->size > b->hot_size)
+    std::fprintf(map, "%llx %x jit%c_%08x%s_cold\n", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(b->cold)),
+                 b->size - b->hot_size, arm9 ? '9' : '7', key_pc(b->key), key_thumb(b->key) ? "t" : "");
 }
 
 static void perf_map_stubs(const Runtime& r) {
@@ -392,7 +398,7 @@ static void install(JitCpu& jc, Block* b) {
   Runtime& r = g_rt;
   if (r.debug) {
     std::fprintf(stderr, "[jit] block %08x (%u bytes):", b->key, b->size);
-    for (u32 i = 0; i < b->size; i += 4) { u32 w; std::memcpy(&w, b->entry + i, 4); std::fprintf(stderr, " %08x", w); }
+    for (u32 i = 0; i < b->size; i += 4) { u32 w; std::memcpy(&w, i < b->hot_size ? b->entry + i : b->cold + (i - b->hot_size), 4); std::fprintf(stderr, " %08x", w); }
     std::fputc('\n', stderr);
   }
   perf_map_add(b, jc.arm9);
@@ -446,7 +452,7 @@ Block* translate(JitCpu& jc, u32 key) {
       churn::lead_n++; churn::lead_sum += dt;
     }
   }
-  if (r.pos + BLOCK_MARGIN > r.cap || r.blocks_live >= MAX_BLOCKS) return nullptr;   // caller resets the arena
+  if (r.blocks_live >= MAX_BLOCKS) return nullptr;   // caller resets the arena
   {
     const u64 f = jc.ctx->nds->frame_count;
     if (f != r.tx_frame) { r.tx_frame = f; r.tx_in_frame[0] = r.tx_in_frame[1] = 0; }
@@ -458,24 +464,46 @@ Block* translate(JitCpu& jc, u32 key) {
     }
   }
   Block* b = &r.block_pool.emplace_back(Block{});
-  b->key = key;
-  b->owner = jc.arm9 ? 0 : 1;
-  b->pooled = true;
-  u32 size = 0;
   r.fm_new.clear();
   {
     DS_PROF(JIT_TX_GEN);
-    if (!backend::translate_block(jc, key, r.arena + r.pos, BLOCK_MARGIN, *b, size)) { r.block_pool.pop_back(); r.fm_new.clear(); return nullptr; }
+    // Into the stretch being filled while it has room for an ordinary block;
+    // one that does not fit there is translated again in a new stretch.
+    bool fresh = false, done = false;
+    for (;;) {
+      if (fresh || r.cold_pos - r.pos < STRETCH_LEAST) {
+        if (r.next + Runtime::STRETCH > r.cap) break;   // arena full
+        r.stats.stretch_waste += r.cold_pos - r.pos;
+        r.pos = r.next;
+        r.next += Runtime::STRETCH;
+        r.cold_pos = r.next;
+        fresh = true;
+      }
+      *b = Block{};
+      b->key = key;
+      b->owner = jc.arm9 ? 0 : 1;
+      b->pooled = true;
+      r.fm_new.clear();
+      done = backend::translate_block(jc, key, r.arena + r.pos, r.arena + r.cold_pos, *b);
+      if (done || fresh) break;
+      fresh = true;
+    }
+    if (!done) { r.block_pool.pop_back(); r.fm_new.clear(); return nullptr; }
   }
   b->entry = r.arena + r.pos;
-  b->size = size;
   if (!r.fm_new.empty()) {
-    r.fm_blocks.push_back({b->entry, b->size, static_cast<u32>(r.fm_rels.size()), static_cast<u32>(r.fm_new.size())});
+    r.fm_blocks.push_back({b->entry, b->hot_size, static_cast<u32>(r.fm_rels.size()), static_cast<u32>(r.fm_new.size())});
     r.fm_rels.insert(r.fm_rels.end(), r.fm_new.begin(), r.fm_new.end());
     r.fm_new.clear();
   }
-  r.pos += (b->size + 15) & ~size_t{15};
-  { DS_PROF(JIT_TX_ICACHE); sync_icache(b->entry, b->size); }
+  // Hot sections go end to end: 16-byte alignment measured 0.2-1.1 % slower on the RK3566 (2026-12-04).
+  r.pos += (b->hot_size + 3) & ~size_t{3};
+  r.cold_pos = static_cast<size_t>(b->cold - r.arena);
+  {
+    DS_PROF(JIT_TX_ICACHE);
+    sync_icache(b->entry, b->hot_size);
+    if (b->size > b->hot_size) sync_icache(b->cold, b->size - b->hot_size);
+  }
   { DS_PROF(JIT_TX_INSTALL); install(jc, b); }
   return b;
 }
@@ -785,6 +813,7 @@ bool attach(NDS& nds, bool arm9, bool arm7) {
   if (r.arena && r.stubs_fast != g_fast_timing) {
     reset_arena();
     backend::emit_stubs(r);
+    r.cold_pos = r.next = r.pos;
     r.stubs_fast = g_fast_timing;
   }
   if (!r.arena) {
@@ -813,6 +842,7 @@ bool attach(NDS& nds, bool arm9, bool arm7) {
       for (u32 i = 0; i < LUT_SIZE; ++i) r.cpus[c].lut[i] = LUT_EMPTY_KEY;
     }
     backend::emit_stubs(r);
+    r.cold_pos = r.next = r.pos;
     r.stubs_fast = g_fast_timing;
     perf_map_stubs(r);
     r.strict = std::getenv("DS_JIT_STRICT") != nullptr;
@@ -935,14 +965,17 @@ void report(std::FILE* out) {
   // DS_JIT_DUMP=<path>: dump the arena at exit after a "<base> <size>" line.
   if (const char* dump = std::getenv("DS_JIT_DUMP")) {
     if (FILE* f = std::fopen(dump, "wb")) {
-      std::fprintf(f, "%llx %llx\n", (unsigned long long)reinterpret_cast<uintptr_t>(g_rt.arena), (unsigned long long)g_rt.pos);
-      std::fwrite(g_rt.arena, 1, g_rt.pos, f);
+      std::fprintf(f, "%llx %llx\n", (unsigned long long)reinterpret_cast<uintptr_t>(g_rt.arena), (unsigned long long)g_rt.next);
+      std::fwrite(g_rt.arena, 1, g_rt.next, f);
       std::fclose(f);
     }
   }
   std::fprintf(out, "[jit] blocks %llu, inline instrs %llu, fallback executions %llu, slow accesses %llu, entries %llu, invalidated %llu, revived %llu, flushes %llu\n",
                (unsigned long long)s.blocks_translated, (unsigned long long)s.instrs_translated, (unsigned long long)s.instrs_fallback,
                (unsigned long long)s.slow_accesses, (unsigned long long)s.entries, (unsigned long long)s.blocks_invalidated, (unsigned long long)s.blocks_revived, (unsigned long long)s.flushes);
+  std::fprintf(out, "[jit] code: %llu KiB hot, %llu KiB cold, in %zu KiB of stretches (%llu KiB left at their ends)\n",
+               (unsigned long long)(s.hot_bytes >> 10), (unsigned long long)((s.code_bytes - s.hot_bytes) >> 10),
+               (g_rt.next - g_rt.stubs_end) >> 10, (unsigned long long)(s.stretch_waste >> 10));
   if (g_rt.cpus[0].fastmem || g_rt.cpus[1].fastmem)
     std::fprintf(out, "[jit] fastmem: %llu site faults (rewritten to the walk), %zu guest sites on the walk, %zu registered sites\n",
                  static_cast<unsigned long long>(g_rt.fm_faults), g_rt.fm_slow.size() + g_rt.fm_ring_n, g_rt.fm_rels.size());

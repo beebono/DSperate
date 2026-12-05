@@ -34,6 +34,10 @@ using arm::TOp;
 constexpr u32 MAX_INSTRS = 64;
 constexpr size_t BLOCK_LIMIT = 28u << 10;
 constexpr size_t COLD_CAP = 32u << 10;
+// Room one instruction needs in a stretch's gap, hot and cold sections together
+// (runtime.cpp's STRETCH_LEAST is above it). The most one emits is 152 hot +
+// 260 cold bytes on AArch64 (GS:DD, NSMB, Pokemon White; 2026-12-04).
+constexpr size_t SPLIT_ROOM = 1024;
 constexpr u32 OFF_SPSR = offsetof(CpuContext, hot) + offsetof(JitHot, spsr);
 constexpr u32 OFF_TIMING9 = offsetof(CpuContext, timing9);
 constexpr u32 OFF_TIMING7 = offsetof(CpuContext, timing7);
@@ -346,6 +350,7 @@ public:
         cold_buf_(cold_scratch()), cold_(cold_buf_, COLD_CAP), cur_(&hot_), cache_(cur_) {}
 
   bool run();
+  void set_cold_top(u8* top) { cold_top_ = top; }
 
 private:
   JitCpu& jc_;
@@ -370,6 +375,7 @@ private:
   int  charge_as_ = -1;       // fast timing: what emit_single charges instead of numC + one access (SWP)
 
   u8* cold_buf_;
+  u8* cold_top_ = nullptr;   // where the cold section ends (the far end of the stretch's free gap)
   Emitter cold_;
   Emitter* cur_;
   RegCache cache_;
@@ -406,18 +412,21 @@ private:
   }
   bool finish() {
     assert(!in_cold());
-    const size_t cold_base = hot_.size();
-    blk_.hot_size = static_cast<u32>(cold_base);
+    const size_t hot_size = hot_.size();
+    blk_.hot_size = static_cast<u32>(hot_size);
     if (hot_.remaining() < cold_.size() + 64) return false;
-    std::memcpy(hot_.cur(), cold_buf_, cold_.size());
-    hot_.set_pos(cold_base + cold_.size());
-    u8* base = hot_.base();
+    u8* const base = hot_.base();
+    u8* const cold_at = cold_top_ - cold_.size();
+    const size_t cold_base = static_cast<size_t>(cold_at - base);
+    std::memcpy(cold_at, cold_buf_, cold_.size());
+    blk_.cold = cold_at;
+    blk_.size = static_cast<u32>(hot_size + cold_.size());
     for (const Fix& f : fixes_) {
       u8* at = base + (f.at_cold ? cold_base + f.at : f.at);
       const u8* target = f.abs ? static_cast<const u8*>(f.abs) : base + (f.target_cold ? cold_base + f.target : f.target);
       Emitter::patch_rel(at, target);
     }
-    assert(hot_.size() >= backend::ENTRY_PATCH && "kill_block patches 12 bytes at the entry");
+    assert(hot_size >= backend::ENTRY_PATCH && "kill_block patches 12 bytes at the entry");
     for (const FmSiteRel& s : fm_sites_) rt().fm_new.push_back({s.fault, s.patch, static_cast<u32>(cold_base) + s.resume_cold, s.guest});
     return true;
   }
@@ -1984,7 +1993,8 @@ bool Translator::run() {
   for (size_t i = 0; i < instrs_.size(); ++i) {
     const Instr& in = instrs_[i];
     if (i > 0 && hot_.size() + cold_.size() > BLOCK_LIMIT) { end_addr = in.addr; break; }
-    if (hot_.remaining() < 8192 || cold_.remaining() < 4096) return false;
+    // Room for one instruction: the hot and cold sections come out of the same gap.
+    if (hot_.remaining() < cold_.size() + SPLIT_ROOM || cold_.remaining() < 4096) return false;
     pc_ = in.addr;
     live_ = in.live_out;
     cache_.begin_instr();
@@ -2008,14 +2018,14 @@ bool Translator::run() {
 
 } // namespace
 
-bool backend::translate_block(JitCpu& jc, u32 key, u8* buf, size_t cap, Block& b, u32& size) {
-  Emitter e(buf, cap);
+bool backend::translate_block(JitCpu& jc, u32 key, u8* buf, u8* cold_top, Block& b) {
+  Emitter e(buf, static_cast<size_t>(cold_top - buf));
   Translator t(jc, key, e, b);
+  t.set_cold_top(cold_top);
   if (!t.run()) return false;
-  size = static_cast<u32>(e.size());
   if (rt().debug) {
     std::fprintf(stderr, "[jit] block %08x:", key);
-    for (u32 i = 0; i < size; i += 4) { u32 w; std::memcpy(&w, buf + i, 4); std::fprintf(stderr, " %08x", w); }
+    for (u32 i = 0; i < b.hot_size; i += 4) { u32 w; std::memcpy(&w, buf + i, 4); std::fprintf(stderr, " %08x", w); }
     std::fprintf(stderr, "\n");
   }
   return true;
