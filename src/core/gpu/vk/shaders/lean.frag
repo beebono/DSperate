@@ -16,12 +16,15 @@ layout(binding = 2) uniform usamplerBuffer texels_tb;
 layout(std430, binding = 3) readonly buffer Post   { GpuPost ps; };
 layout(push_constant) uniform PC { GpuFrame f; } pc;
 layout(location = 0) flat in uint v_poly;
-layout(location = 1) in vec3 v_rgb;   // the vertices' colour and texture coordinates, perspective-correct (lean.vert)
+// The colour and the fog's share come at mediump (16 bits on the G52, as the colour's sums below:
+// DS_MP, ds_shade.glsl): with the colour path, 0.45-1.1 ms of a 4x frame. The texture coordinates and the depth need all 32,
+// and the edge distance too (at mediump the G52 marked no edge along the screen's border: Pokémon Platinum).
+layout(location = 1) in mediump vec3 v_rgb;   // the vertices' colour and texture coordinates, perspective-correct (lean.vert)
 layout(location = 2) in vec2 v_st;
 layout(location = 3) noperspective in float v_z;
 layout(location = 4) in float v_zp;
-layout(location = 5) noperspective in float v_fogn;   // the colour's share under a fog by vertex (lean.vert), Z-buffer mode
-layout(location = 10) in float v_fogp;                // ... W-buffer mode
+layout(location = 5) noperspective in mediump float v_fogn;   // the colour's share under a fog by vertex (lean.vert), Z-buffer mode
+layout(location = 10) in mediump float v_fogp;                // ... W-buffer mode
 // The polygon's words, made ready by the vertex stage (lean.vert poly_out): on the G52 every operation here is paid
 // per pixel, and unpacking the record's fields was 6% of a 4x frame.
 layout(location = 6) flat in ivec4 v_pb;   // the texcoord range: s and t min, s and t max
@@ -93,12 +96,12 @@ void main() {
   DS_MP uint blendmode = uint(v_tex.z) & 3u, polyalpha = (uint(v_tex.z) >> 2) & 31u;
   uint fogbit = (uint(v_tex.z) >> 7) & 1u;
   DS_MP uint ta = 31u;
-  vec3 tc = vec3(63.0);
+  DS_MP vec3 tc = vec3(63.0), tm = vec3(32.0);   // tm: the texel's 5 bits + 1, or 0 for a channel at 0 (half of tc + 1)
   if (textured) {
     uint texw = sample_tex(p, st4.x, st4.y);
     ta = (texw >> 16) & 0x1Fu;
-    vec3 t5 = vec3(uvec3(texw, texw >> 5, texw >> 10) & 31u);
-    tc = t5 * 2.0 + step(0.5, t5);   // 5 bits to 6: doubled, + 1 unless 0
+    DS_MP vec3 t5 = vec3(uvec3(texw, texw >> 5, texw >> 10) & 31u);
+    tm = t5 + step(0.5, t5); tc = t5 + tm;   // 5 bits to 6: doubled, + 1 unless 0
   }
   DS_MP uint alpha = (!textured || (blendmode & 1u) != 0u) ? polyalpha : ((ta + 1u) * (polyalpha + 1u) - 1u) >> 5;
 #if !defined(DS_EARLY) && !defined(DS_NODISCARD)
@@ -111,19 +114,21 @@ void main() {
   if (!ds_keep31 && alpha == 31u) discard;
 #endif
 #endif
-  vec3 vc = floor(clamp(v_rgb, vec3(0.0), vec3(511.0)) * 0.125);   // the vertex colour's 6 bits
+  DS_MP vec3 vc = floor(clamp(v_rgb, vec3(0.0), vec3(511.0)) * 0.125);   // the vertex colour's 6 bits
   bool mode2 = ds_toon && blendmode == 2u, highlight = (pc.f.dispcnt & 2u) != 0u;
-  vec3 toon = vec3(0.0);
+  DS_MP vec3 toon = vec3(0.0);
   if (mode2) {
     uint tw = ps.toon[uint(round(clamp(v_rgb.r, 0.0, 511.0))) >> 4];
-    vec3 t5 = vec3(uvec3(tw, tw >> 5, tw >> 10) & 31u);
+    DS_MP vec3 t5 = vec3(uvec3(tw, tw >> 5, tw >> 10) & 31u);
     toon = t5 * 2.0 + step(0.5, t5);
     vc = highlight ? vc.rrr : toon;
   }
-  vec3 col = vc;
+  DS_MP vec3 col = vc;
   if (textured) {
     if ((blendmode & 1u) != 0u) col = mix(vc, tc, ta == 31u ? 1.0 : float(ta) * (1.0 / 32.0));   // decal
-    else col = ((tc + 1.0) * (vc + 1.0) - 1.0) * (1.0 / 64.0);                                      // modulate
+    // ((tc + 1)(vc + 1) - 1) >> 6 with every step a whole number under 2049, exact in 16 bits: tc + 1 is 2 tm
+    // (a channel at 0 aside, whose result is 0), and (2 m - 1) >> 6 is (m - 1) >> 5.
+    else col = max(floor((tm * (vc + 1.0) - 1.0) * (1.0 / 32.0)), vec3(0.0));   // modulate
   }
   if (mode2 && highlight) col = min(col + toon, vec3(63.0));
   DS_MP uint ab = ds_raw ? (alpha | (fogbit << 7)) : alpha == 0u ? 0u : min(255u, (alpha + 1u) * 8u);
@@ -136,9 +141,9 @@ void main() {
   // Fog by vertex (vk_lean.cpp Impl::vfog; ds_vfog): the polygon's own colour mixed with the fog's by the share
   // lean.vert worked out at the vertices, before any blend, where the DS fogs the finished pixel by its depth.
   // A translucent pixel is fogged only over a pixel that carries the fog flag (below), as the DS keeps the flag.
-  vec3 col_fog = vec3(0.0);
+  DS_MP vec3 col_fog = vec3(0.0);
   if (ds_vfog) {   // on the colour cut off, as the DS fogs its 6-bit pixel, and cut off again
-    vec3 fogc = vec3(uvec3(pc.f.fog_rgb, pc.f.fog_rgb >> 8, pc.f.fog_rgb >> 16) & 63u);
+    DS_MP vec3 fogc = vec3(uvec3(pc.f.fog_rgb, pc.f.fog_rgb >> 8, pc.f.fog_rgb >> 16) & 63u);
     col_fog = floor((col - fogc) * (ds_wdepth ? v_fogp : v_fogn) + (fogc + 1e-3));
   }
 #ifndef DS_FETCH
@@ -152,7 +157,7 @@ void main() {
   { uint dn = polys[vpoly].vbot >> 16; col = vec3(float(dn & 63u), float((dn >> 6) & 63u), 0.0); }
 #endif
 #endif
-  vec3 col_out = ds_msr ? min(col, vec3(63.0)) + 192.0 : col;
+  DS_MP vec3 col_out = ds_msr ? min(col, vec3(63.0)) + 192.0 : col;
   o_col = vec4(col_out, float(ab)) * (1.0 / 255.0);
 #ifdef DS_FETCH
   // A translucent run in one pass: the pixel beneath read from the tile. Alpha 0 beneath: written as is; else
@@ -166,7 +171,7 @@ void main() {
   }
   if (dab != 0u) {
     vec3 c = col_out;
-    if ((pc.f.dispcnt & 8u) != 0u) c = floor(mix(dst.rgb * 255.0, col, float(alpha + 1u) * (1.0 / 32.0)) + 1e-3);   // cut off again: the DS's shift (the 1e-3 covers the byte's float error)
+    if ((pc.f.dispcnt & 8u) != 0u) { highp vec3 d3 = dst.rgb * 255.0, s3 = col; highp float bf = float(alpha + 1u) * (1.0 / 32.0); c = floor(mix(d3, s3, bf) + 1e-3); }   // cut off again: the DS's shift (the 1e-3 covers the byte's float error)
     o_col = vec4(c, float(ds_raw ? (max(uint(alpha), dab) | dfog) : max(uint(ab), dab))) * (1.0 / 255.0);
   }
 #endif

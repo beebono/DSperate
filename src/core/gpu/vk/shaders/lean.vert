@@ -23,14 +23,14 @@ layout(std430, binding = 3) readonly buffer Post { GpuPost ps; };
 layout(push_constant) uniform PC { GpuFrame f; } pc;
 layout(location = 0) flat out uint v_poly;   // the polygon
 // The vertex's 9-bit colour and 12.4 texture coordinates, perspective-correct.
-layout(location = 1) out vec3 v_rgb;
+layout(location = 1) out mediump vec3 v_rgb;
 layout(location = 2) out vec2 v_st;
 layout(location = 3) noperspective out float v_z;    // DS z, linear across the screen (Z-buffer mode)
 layout(location = 4) out float v_zp;                 // DS depth, perspective-correct (W-buffer mode)
 // How much of the polygon's colour the fog leaves at the vertex, 1 to 0, in a frame fogged by vertex (DS_FF2_VFOG;
 // below), interpolated as the frame's depth is: read by that frame's fragment stages alone (lean.frag ds_vfog).
-layout(location = 5) noperspective out float v_fogn;   // Z-buffer mode
-layout(location = 10) out float v_fogp;                // W-buffer mode
+layout(location = 5) noperspective out mediump float v_fogn;   // Z-buffer mode
+layout(location = 10) out mediump float v_fogp;                // W-buffer mode
 // The polygon's words the fragment stage shades by, so it loads nothing of the polygon itself (the G52's fragment stage is bound by its load/store unit, and the record's fields were six of its ten cycles).
 layout(location = 6) flat out ivec4 v_pb;   // the texcoord range: s and t min, s and t max (a clamped axis: within the texture)
 layout(location = 7) flat out ivec4 v_wrap; // texel = min(c & mask, fold - (c & mask)): mask.st, fold.st
