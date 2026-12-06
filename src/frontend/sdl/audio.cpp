@@ -41,11 +41,22 @@ bool Audio::open(bool native_rate) {
   frame_bytes_ = static_cast<u32>(static_cast<u64>(rate_) * 4 * CYCLES_PER_FRAME / ARM9_CLOCK_HZ);
   prev_l_ = prev_r_ = 0; phase_ = 0;
   stats_ = Stats{};
-  SDL_PauseAudioDevice(dev_, 0);
+  SDL_PauseAudioDevice(dev_, paused_ ? 1 : 0);
   std::fprintf(stderr, "audio: %s driver, %d Hz, %d channels, %u-sample buffer (%.2f frames)\n",
                SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "?",
                got.freq, got.channels, got.samples, device_buffer_frames());
   return true;
+}
+
+bool Audio::reopen(const std::string& alsa_pcm) {
+  if (dev_) { SDL_CloseAudioDevice(dev_); dev_ = 0; }
+  // SDL's ALSA driver opens AUDIODEV when asked for the default device.
+  if (alsa_pcm.empty()) unsetenv("AUDIODEV");
+  else setenv("AUDIODEV", alsa_pcm.c_str(), 1);
+  depth_ = -1.0; trim_ = 0.0; over_ = false;
+  lost_ = !open(native_rate_);
+  lost_retry_ = 0;
+  return !lost_;
 }
 
 void Audio::close() {
@@ -240,6 +251,7 @@ void Audio::set_volume(int percent) {
 }
 
 void Audio::pause(bool p) {
+  paused_ = p;
   if (!dev_) return;
   SDL_PauseAudioDevice(dev_, p ? 1 : 0);
   if (p) { SDL_ClearQueuedAudio(dev_); over_ = false; depth_ = -1.0; trim_ = 0.0; }

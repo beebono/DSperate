@@ -49,6 +49,7 @@
 #include "host_battery.h"
 #include "host_clock.h"
 #include "volume_keys.h"
+#include "headphone_jack.h"
 #include "power_key.h"
 #include <fcntl.h>
 #include <poll.h>
@@ -2204,6 +2205,16 @@ sdl_ready:
   };
   apply_visibility();
 
+  // audio.jack: the headphone jack moves the sound between two ALSA PCMs, "speaker" and "headphones", which OSperate
+  // defines (on the RG DS Plus they are two sound cards, so the stream itself has to move; no sound server does it
+  // there). auto: only under the supervisor; elsewhere the system's own sound server follows the jack.
+  ds::sdl::HeadphoneJack headphone_jack;
+  const std::string jack_mode = cfg.str("audio.jack", "auto");
+  const char* jack_driver = SDL_GetCurrentAudioDriver();
+  const bool jack_live = audio_on && (jack_mode == "on" || (jack_mode == "auto" && g_supervised)) && jack_driver &&
+                         std::strcmp(jack_driver, "alsa") == 0 && headphone_jack.open();
+  const auto jack_pcm = [&] { return std::string(headphone_jack.plugged() ? "headphones" : "speaker"); };
+  if (jack_live) setenv("AUDIODEV", jack_pcm().c_str(), 1);
   ds::sdl::Audio audio;
   if (audio_on) audio.open(cfg.flag("audio.native_rate", true));
   audio.set_volume(cfg.num("audio.volume", 100));
@@ -2881,6 +2892,11 @@ sdl_ready:
     VLOG("volume: %d of 31\n", console_volume);
   };
   update_volume();
+  const auto update_jack = [&] {
+    if (!jack_live || !headphone_jack.poll(SDL_GetTicks64())) return;
+    VLOG("audio: headphones %s\n", headphone_jack.plugged() ? "in" : "out");
+    audio.reopen(jack_pcm());
+  };
   // The console setting its own clock (the firmware's settings, a DSi's System Settings) is kept: as the offset
   // from the host's clock, or under OSperate's supervisor (emu.rtc_system_clock = auto) by moving the handheld's own
   // clock and hardware RTC, the offset going back to 0. Once a frame; never for a replay or a recording.
@@ -4726,6 +4742,7 @@ sdl_ready:
       pump_menu();
       update_backlight(menu.open());
       update_volume();
+      update_jack();
       if (menu.open() && (menu_dirty || menu.dirty())) {
         menu_dirty = false;
         menu.clear_dirty();
@@ -4892,6 +4909,7 @@ sdl_ready:
       }
       update_backlight(menu_over_live);
       update_volume();
+      update_jack();
       update_clock();
       in.lid = input.lid();
       if (input.fake_mic()) input.fake_mic_frame(mic);
@@ -5727,6 +5745,7 @@ sdl_ready:
   lid.close();
   host_backlight.close();
   volume_keys.close();
+  headphone_jack.close();
   mic_alsa.close();
   input.close();
   audio.close();

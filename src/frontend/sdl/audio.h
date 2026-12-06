@@ -5,6 +5,7 @@
 #include "core/spu/spu.h"
 
 #include <SDL2/SDL.h>
+#include <string>
 #include <vector>
 
 namespace ds { struct NDS; }
@@ -23,6 +24,10 @@ public:
   u32  rate() const { return rate_; }
   void close();
   bool active() const { return dev_ != 0; }
+  // Closes the output and opens it on `alsa_pcm` (an ALSA PCM name, for SDL's ALSA driver; empty: its default),
+  // keeping a pause: the handheld's headphone jack moving the sound from one sound card to another. A device that
+  // will not open is retried as a lost one is.
+  bool reopen(const std::string& alsa_pcm);
 
   // Drains the SPU ring into the queue. With `drop`, whole frames are
   // discarded once the queue is at target depth (fast forward), or once it
@@ -111,7 +116,7 @@ private:
   // The output device went away under us (a Bluetooth or USB sink, HDMI unplugged, the daemon restarted): SDL stops
   // the device and nothing queued is ever played. push() notices, closes it and tries the default device again
   // about once a second until one opens.
-  bool lost_ = false, native_rate_ = true, quiet_open_ = false;
+  bool lost_ = false, native_rate_ = true, quiet_open_ = false, paused_ = false;
   u32  lost_retry_ = 0;
   std::vector<s16> mic_;
   u32 frame_bytes_ = 0;

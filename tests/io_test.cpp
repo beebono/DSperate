@@ -10,6 +10,7 @@
 #include "frontend/sdl/host_battery.h"
 #include "frontend/sdl/power_key.h"
 #include "frontend/sdl/volume_keys.h"
+#include "frontend/sdl/headphone_jack.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -800,6 +801,28 @@ static void test_backlight() {
 }
 
 // The DSi's volume kept through a reset; the keys' steps and holds; the console gain's curve.
+// The headphone jack: a plug's bouncing contact settles before the sound moves, once.
+static void test_headphone_jack() {
+  using J = ds::sdl::HeadphoneJackState;
+  J j;
+  j.reset(false);
+  CHECK(!j.tick(1000));
+  j.event(true, 1000);
+  j.event(false, 1010);                       // the contact breaks...
+  j.event(true, 1030);                        // ...and makes again
+  CHECK(!j.tick(1030 + J::kSettleMs - 1));    // not yet still long enough
+  CHECK(j.tick(1030 + J::kSettleMs));
+  CHECK(j.settled);
+  CHECK(!j.tick(5000));                       // news once
+  j.event(false, 6000);
+  j.event(true, 6050);                        // pulled and pushed back in: no change in the end
+  CHECK(!j.tick(7000));
+  CHECK(j.settled);
+  j.event(false, 8000);
+  CHECK(j.tick(8000 + J::kSettleMs));
+  CHECK(!j.settled);
+}
+
 static void test_console_volume() {
   auto dp = std::make_unique<NDS>();
   NDS& d = *dp;
@@ -869,6 +892,7 @@ int main() {
   test_backlight();
   test_rtc_offset();
   test_console_volume();
+  test_headphone_jack();
   test_sd_empty_slot_times_out();
   test_camera_frames();
   test_div();
