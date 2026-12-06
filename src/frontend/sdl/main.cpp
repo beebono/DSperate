@@ -5263,10 +5263,19 @@ sdl_ready:
       nds.exit_requested = false;
     }
     if (nds.power_off && g_supervised) {
-      // The console turned itself off (the DSi Menu's power-off, the DS power line): so does the handheld.
-      std::fprintf(stderr, "power off: by the console\n");
       nds.power_off = false;
-      g_exit_code = kExitPowerOff;
+      if (nds.dsi) {
+        // The DSi turned itself off (its power button, the DSi Menu's power-off): so does the handheld.
+        std::fprintf(stderr, "power off: by the console\n");
+        g_exit_code = kExitPowerOff;
+      } else {
+        // A DS has no power-off of its own to offer: its firmware's programs (PictoChat, Download Play, the
+        // settings) close by turning the console off. The handheld's power key is DSperate's, not the guest's,
+        // so this is always a program closing: start over, through the supervisor's own command.
+        std::fprintf(stderr, "power off: by the console (DS); starting over\n");
+        flush_save();
+        g_exit_code = kExitRelaunch;
+      }
       input.request_quit();
     }
     if (nds.power_off) {
