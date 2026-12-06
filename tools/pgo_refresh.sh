@@ -4,6 +4,7 @@
 #
 #   DS_ROMS=<rom dir> DS_BIOS=<bios dir> [DS_DSI=<dsi dir>] [DS_A30_TOOLCHAIN=<dir>] \
 #     tools/pgo_refresh.sh [--check] [--no-dsi] [--arm32] [--gcc N] [--native]
+#                          [--toolchain FILE [--sysroot DIR]]
 #                          [build-dir] [extra cmake args]
 #
 # --check  compares the profile's MANIFEST against this tree: the compiler and
@@ -40,6 +41,15 @@
 #          sysroot means an old compiler, which means its own profile. Combine
 #          with --gcc N to pick that container's compiler and key the profile
 #          by it (see tools/pgo_refresh_container.sh, which wraps this).
+# --toolchain FILE  builds a secondary aarch64 profile with the compiler a CMake
+#          toolchain file names, such as a Buildroot build's
+#          host/share/buildroot/toolchainfile.cmake (OSperate's image: its
+#          tools/pgo-refresh.sh wraps this). Like --gcc, the profile goes in
+#          pgo/aarch64-gcc<full version>/. The training runs under qemu with
+#          the compiler's sysroot (-print-sysroot) as the target's root, or
+#          --sysroot DIR.
+#          The toolchain's own compile flags are part of the fingerprint, so
+#          pass any cache settings the real build uses as extra cmake args.
 # --arm32  builds the ARM32 (armv7l) profile into pgo/armv7l instead, with the
 #          vendored A30 toolchain and qemu-arm. It has to be that toolchain and
 #          not the dev box's arm-linux-gnueabihf: a .gcda file is tied to the
@@ -61,7 +71,7 @@
 # The training needs the real BIOS and firmware: without them the JIT
 # translates one-instruction blocks and the profile describes another program.
 set -eu
-CHECK=0; DSI=1; ARCH=aarch64; GCC=''; NATIVE=''
+CHECK=0; DSI=1; ARCH=aarch64; GCC=''; NATIVE=''; TC=''; SYSROOT=''
 while :; do
   case "${1:-}" in
     --check)  CHECK=1; shift ;;
@@ -70,18 +80,32 @@ while :; do
     --gcc)    GCC=$2; shift 2 ;;
     --native) NATIVE=1; shift ;;
     --arch)   ARCH=$2; shift 2 ;;
+    --toolchain) TC=$(realpath "$2"); shift 2 ;;
+    --sysroot)   SYSROOT=$(realpath "$2"); shift 2 ;;
     *) break ;;
   esac
 done
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-BUILD=${1:-$HERE/build/pgo-gen-$ARCH${NATIVE:+-native}${GCC:+-gcc$GCC}}; shift || true
+BUILD=${1:-$HERE/build/pgo-gen-$ARCH${NATIVE:+-native}${GCC:+-gcc$GCC}${TC:+-toolchain}}; shift || true
 # Per architecture: the toolchain that builds its release binaries, the qemu to
 # train under, and the compiler whose version goes in the MANIFEST. CMakeLists
 # derives the profile directory from CMAKE_SYSTEM_PROCESSOR, so the names here
 # are the ones it will look under.
 case $ARCH in
   aarch64)
-    if [ "$NATIVE" = 1 ]; then
+    if [ -n "$TC" ]; then
+      # The compiler and the sysroot are the toolchain file's: a plain configure tells them.
+      TOOLCHAIN=$TC
+      rm -rf "$BUILD-probe"
+      cmake -S "$HERE" -B "$BUILD-probe" -DCMAKE_TOOLCHAIN_FILE="$TC" -DDSPERATE_TESTS=OFF -DDSPERATE_PGO=OFF "$@" > /dev/null
+      # A compiler the toolchain file sets is not cached; CMake records it here either way.
+      PGO_CXX=$(sed -n 's/^set(CMAKE_CXX_COMPILER "\(.*\)")$/\1/p' "$BUILD-probe"/CMakeFiles/*/CMakeCXXCompiler.cmake)
+      [ -x "$PGO_CXX" ] || { echo "$TC: no C++ compiler found"; exit 1; }
+      [ -n "$SYSROOT" ] || SYSROOT=$("$PGO_CXX" -print-sysroot)
+      rm -rf "$BUILD-probe"
+      [ -d "$SYSROOT" ] || { echo "no sysroot for qemu: give --sysroot DIR"; exit 1; }
+      Q="qemu-aarch64-static -L $SYSROOT"
+    elif [ "$NATIVE" = 1 ]; then
       [ "$(uname -m)" = aarch64 ] || { echo "--native needs an aarch64 host (this is $(uname -m))"; exit 1; }
       TOOLCHAIN=""; Q=""
       PGO_CXX=g++${GCC:+-$GCC}
@@ -107,7 +131,7 @@ esac
 # directory CMakeLists prefers when a build uses that compiler; the default
 # profile keeps the plain pgo/<arch>.
 PROFILE="$HERE/pgo/$ARCH"
-[ -z "$GCC" ] || PROFILE="$PROFILE-gcc$("$PGO_CXX" -dumpfullversion)"
+[ -z "$GCC$TC" ] || PROFILE="$PROFILE-gcc$("$PGO_CXX" -dumpfullversion)"
 CONF=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DDSPERATE_TESTS=OFF -DDSPERATE_PGO_DIR="$PROFILE")
 if [ -n "$TOOLCHAIN" ]; then
   CONF+=(-DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" ${GCC:+-DDS_CROSS_GCC=$GCC})

@@ -11,6 +11,9 @@ back to `aarch64/` otherwise, so a downstream distro on another GCC still gets
 PGO instead of quietly dropping to an unprofiled build (dArkOS packages
 DSperate with GCC 12.4; CI builds with 13.3). Make one with `--gcc N`, and
 refresh it in the same pass as the default profile.
+`--toolchain FILE` makes one for the compiler a CMake toolchain file names,
+such as a Buildroot build's: OSperate's image (GCC 15) gets its profile that
+way, through OSperate's `tools/pgo-refresh.sh`.
 
 The profile is valid for one compiler version and one set of compile flags
 (`MANIFEST` records a fingerprint; the configure step refuses a mismatch).
