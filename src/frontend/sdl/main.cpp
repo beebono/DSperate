@@ -45,6 +45,7 @@
 #include "display.h"
 #include "input.h"
 #include "lid.h"
+#include "host_battery.h"
 #include "motion.h"
 #include "frontend/camera_image.h"
 #include "loader_cart.h"
@@ -2732,6 +2733,13 @@ sdl_ready:
   if (const char* e = std::getenv("DS_GPU_KWORKERS"); e && std::atoi(e) > 0) std::fprintf(stderr, "gpu kworkers: %d raised to SCHED_FIFO %d\n", gpu_kworkers.start(std::atoi(e)), std::atoi(e));
   ds::sdl::Lid lid;
   if (!replay) lid.open();
+  // The host's battery, read every 2 s (sysfs; cheap). Never under --record/--replay: the guest would
+  // see a level the replay cannot reproduce.
+  ds::sdl::HostBattery host_battery;
+  const bool battery_live = !replay && !record && cfg.flag("emu.host_battery", true) && host_battery.open();
+  if (battery_live) VLOG("battery: %s\n", host_battery.name().c_str());
+  u32 battery_wait = 0;   // frames to the next read
+  int battery_pct = -2; bool battery_chg = false;
   std::vector<s16> mic, mic_raw;
   // ADC sits well off zero; one-pole DC blocker, ~25 Hz at 32768 Hz.
   // audio.mic_gain scales what remains (default 0.75).
@@ -4556,6 +4564,15 @@ sdl_ready:
         if (!closed) nds.io.resync_rtc_clock();
         input.set_lid(closed);
         if (closed) flush_save();
+      }
+      if (battery_live && battery_wait-- == 0) {
+        battery_wait = 120;
+        int pct; bool chg;
+        if (host_battery.read(pct, chg)) {
+          if (pct != battery_pct || chg != battery_chg) VLOG("battery: %d%%%s\n", pct, chg ? ", charging" : "");
+          battery_pct = pct; battery_chg = chg;
+          nds.io.set_host_battery(pct, chg);   // every time: a loaded state brought its own registers
+        }
       }
       in.lid = input.lid();
       if (input.fake_mic()) input.fake_mic_frame(mic);

@@ -6,6 +6,7 @@
 // interrupts, touchscreen samples over SPI).
 #include "core/nds.h"
 #include "core/input/input_log.h"
+#include "frontend/sdl/host_battery.h"
 
 #include <cstdio>
 #include <fstream>
@@ -811,6 +812,37 @@ int main() {
     d.io.dsi_power_button(true);
     d.io.dsi_power_button(false);
     CHECK(d.dsi_soft_reset_pending);
+  }
+  // The host's battery: BPTWL register 0x20 on a DSi, the power chip's low bit on a DS; kept over a reset.
+  {
+    NDS d;
+    d.dsi = true;
+    d.io.bptwl_reset();
+    u8* r = d.io.dsi.bptwl_regs;
+    CHECK(r[0x20] == 0x8F && d.io.spi_pm.regs[1] == 0);      // no host battery: full, on the charger
+    d.io.set_host_battery(64, false);
+    CHECK(r[0x20] == 0x0B && d.io.spi_pm.regs[1] == 0);
+    d.io.set_host_battery(64, true);
+    CHECK(r[0x20] == 0x8B);
+    r[0x12] = 0x01; r[0x10] = 0; d.io.dsi.if2 = 0;
+    d.io.set_host_battery(8, false);                          // almost empty: the low interrupt
+    CHECK(r[0x20] == 0x01 && r[0x10] == 0x20 && (d.io.dsi.if2 & (1u << io::IRQ2_BPTWL)) && d.io.spi_pm.regs[1] == 1);
+    r[0x10] = 0;
+    d.io.set_host_battery(7, false);                          // same level: raised once
+    CHECK(r[0x10] == 0);
+    d.io.set_host_battery(2, false);
+    CHECK(r[0x20] == 0x00 && r[0x10] == 0x10);                // empty
+    d.io.reset();
+    CHECK(r[0x20] == 0x00 && d.io.spi_pm.regs[1] == 1);      // the reset keeps the host's level
+    d.io.set_host_battery(-1, false);
+    CHECK(r[0x20] == 0x8F && d.io.spi_pm.regs[1] == 0);
+  }
+  {
+    using namespace ds::sdl::host_battery;
+    CHECK(is_system_battery("Battery", "") && is_system_battery("Battery", "System") && !is_system_battery("Battery", "Device"));
+    CHECK(is_charger("USB") && is_charger("Mains") && is_charger("USB_PD") && !is_charger("Battery"));
+    CHECK(charging("Full", true, true) && !charging("Charging", false, true));   // a charger node decides
+    CHECK(charging("Charging", false, false) && charging("Full", false, false) && !charging("Discharging", false, false));
   }
   if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
   std::puts("io: ok");

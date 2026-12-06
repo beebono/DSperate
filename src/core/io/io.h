@@ -200,6 +200,15 @@ public:
   // Power: call with `down` every frame it is held, and once with false on release.
   void dsi_power_button(bool down);
   void dsi_volume_button(bool up);   // one press (the frontend's key repeat is the hold)
+  // The host's battery, from the frontend: `percent` 0-100, or -1 for none
+  // (the reset's full battery on the charger), and whether a charger is in.
+  // A DSi shows it as BPTWL register 0x20 (level in bits 0-3, charging in
+  // bit 7; levels 1 and 0 raise its low/empty interrupt), a DS as the power
+  // chip's battery-low bit (register 1). Kept across resets; not in a state.
+  void set_host_battery(int percent, bool charging);
+  void apply_host_battery(bool live);
+  int  host_battery_ = -1;
+  bool host_charging_ = true;
   void bptwl_irq(u8 flags);
   bool bptwl_power_down_ = false, bptwl_power_shut_ = false;   // this press: held, and its shutdown flag raised
   u64  bptwl_power_since_ = 0;

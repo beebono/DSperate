@@ -55,6 +55,7 @@ void Io::reset() {
   exmemcnt = 0x6000; exmemcnt7 = 0; rcnt = 0; wifiwaitcnt = 0;   // boot2's ARM7 spins on these bits
   spicnt = 0; spidata = 0; spi_ready_at = 0; spi_busy_ = false; spi_flag_mode_ = false;
   spi_fw = SpiFirmware{}; spi_tsc = SpiTouch{}; spi_pm = SpiPower{}; spi_pm.regs[4] = 0x40;   // backlight register: external power absent
+  apply_host_battery(false);
   mic_ = nullptr; mic_count_ = 0; mic_start_ = 0;
   rtc = Rtc{};
   if (rtc_host_clock_) rtc_seed();
@@ -1508,6 +1509,30 @@ void Io::bptwl_reset() {
   r[0x60] = 0x00; r[0x61] = 0x01; r[0x62] = 0x50; r[0x63] = 0x00;
   for (u32 i = 0x70; i <= 0x77; ++i) r[i] = 0x00;   // 0x70 = boot flag
   r[0x80] = 0x10; r[0x81] = 0x64;
+  apply_host_battery(false);
+}
+
+void Io::set_host_battery(int percent, bool charging) {
+  host_battery_ = percent < 0 ? -1 : percent > 100 ? 100 : percent;
+  host_charging_ = charging;
+  apply_host_battery(true);
+}
+
+void Io::apply_host_battery(bool live) {
+  // The BPTWL's six levels (melonDS DSi_BPTWL): full, three quarters, half,
+  // low, almost empty, critical.
+  u8 level = 0x0F;
+  bool charging = true;
+  if (host_battery_ >= 0) {
+    const int p = host_battery_;
+    level = p >= 80 ? 0x0F : p >= 55 ? 0x0B : p >= 30 ? 0x07 : p >= 12 ? 0x03 : p >= 5 ? 0x01 : 0x00;
+    charging = host_charging_;
+  }
+  spi_pm.regs[1] = level <= 0x03 ? 0x01 : 0x00;   // DS: battery low (the power LED turns red)
+  u8& r = dsi.bptwl_regs[0x20];
+  const u8 was = r & 0x0F;
+  r = static_cast<u8>((charging ? 0x80 : 0x00) | level);
+  if (live && nds_.dsi && level <= 0x01 && level < was) bptwl_irq(level ? 0x20 : 0x10);   // battery low / empty
 }
 
 void Io::bptwl_irq(u8 flags) {

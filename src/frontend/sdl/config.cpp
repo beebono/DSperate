@@ -468,6 +468,10 @@ R"(# DSperate settings. Command-line flags override this file. Two files next
                                 # SIGTERM, not SIGKILL. Resume with autoload below (or --load-state
                                 # <that path>); the slot never shows in the menu. Skipped during a
                                 # replay or recording
+# host_battery = true           # the console's battery follows the host's own: the DSi Menu's
+                                # battery icon and its charging plug, a DSi game's low-battery
+                                # warning, a DS game's low-battery flag. false, on a host without a
+                                # battery, and during a recording or replay: full, on the charger
 # dsi_nand_shortcuts = false    # a <title>.dspr.nds file in paths.dsi_games (else paths.games) for
                                 # each DSiWare title on paths.dsi_nand, named in plain ASCII (a FAT
                                 # card may take nothing else): opening one starts the title straight from the NAND
