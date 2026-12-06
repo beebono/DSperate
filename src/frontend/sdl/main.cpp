@@ -1448,8 +1448,8 @@ std::vector<std::string> g_restart_args;
 
 // The command line again without the game: the ROM (argument `rom_argi`) and
 // every flag that only means something for it or picks the console, then
-// BootMenu.nds or BootMenuDSi.nds, which boot that console's own menu.
-std::vector<std::string> firmware_command_line(int argc, char** argv, int rom_argi, bool dsi) {
+// `game`: BootMenu.nds or BootMenuDSi.nds boot that console's own menu.
+std::vector<std::string> command_line_for(int argc, char** argv, int rom_argi, const std::string& game) {
   static const char* const kDrop[] = {"--dsi-mode", "--ds-mode", "--dsi-menu", "--dsi-enhanced", "--no-dsi-enhanced"};
   static const char* const kDropWithValue[] = {"--dsi-tmd", "--save", "--load-state", "--gba-rom"};
   std::vector<std::string> out;
@@ -1459,8 +1459,11 @@ std::vector<std::string> firmware_command_line(int argc, char** argv, int rom_ar
     if (i > 0 && i + 1 < argc && std::any_of(std::begin(kDropWithValue), std::end(kDropWithValue), [&](const char* f) { return !std::strcmp(argv[i], f); })) { ++i; continue; }
     out.emplace_back(argv[i]);
   }
-  out.emplace_back(dsi ? "BootMenuDSi.nds" : "BootMenu.nds");
+  out.push_back(game);
   return out;
+}
+std::vector<std::string> firmware_command_line(int argc, char** argv, int rom_argi, bool dsi) {
+  return command_line_for(argc, argv, rom_argi, dsi ? "BootMenuDSi.nds" : "BootMenu.nds");
 }
 }
 
@@ -1850,12 +1853,13 @@ static int run(int argc, char** argv) {
   if (nds.firmware_has_boot_copy())
     std::fprintf(stderr, "firmware: %s is an old hacked dump; its boot code shares Wi-Fi slot 3, which is kept as the dump has it "
                          "(a game's WFC settings in slot 3 last until the next reset)\n", fw.c_str());
-  if (boot_firmware && !nds.can_boot_firmware()) {
-    std::fprintf(stderr, "the DS menu needs real dumps: %s%s%s (--bios9/--bios7/--firmware or [paths] in %s)\n",
+  // No menu to boot: the game list stands in for it (games start by direct boot, a pick restarts
+  // the process on it), with a notice of what is missing on the other screen.
+  const bool no_firmware = boot_firmware && !nds.can_boot_firmware();
+  if (no_firmware)
+    std::fprintf(stderr, "the DS menu needs real dumps: %s%s%s (--bios9/--bios7/--firmware or [paths] in %s); showing the game list instead\n",
                  nds.bios_native ? "" : "bios9 and bios7", (!nds.bios_native && nds.firmware_synthetic) ? " and " : "",
                  nds.firmware_synthetic ? "firmware" : "", global_ini.c_str());
-    return 2;
-  }
   // FreeBIOS lacks the Blowfish key table and SWI behaviour the launcher
   // hand-off needs, so a title on it wedges instead of refusing cleanly.
   if (dsi_mode && !nds.bios_native) {
@@ -2452,7 +2456,12 @@ sdl_ready:
   };
   // From the ROM to the starting state: still off the real-time class (startup_off_rt
   // above). Inflating a big zipped ROM alone can outlast RLIMIT_RTTIME.
-  if (!bios_error.empty()) {
+  // A bad dump stops a game named on the command line. Not the game list standing in for the menu
+  // (its notice names the dump), nor a game picked there (DSPERATE_PICKED, set for the restart):
+  // those go on with the stand-ins, as with no dump at all.
+  const bool picked_from_list = std::getenv("DSPERATE_PICKED") != nullptr;
+  unsetenv("DSPERATE_PICKED");
+  if (!bios_error.empty() && !no_firmware && !picked_from_list) {
     start_failed(rom_path, bios_error.find("firmware") != std::string::npos ? tr("FIRMWARE IS BAD") : tr("DS BIOS IS BAD"));
     return quit_early(1);
   }
@@ -4323,7 +4332,19 @@ sdl_ready:
           flush_save();
         } else refresh_slots();
         break;
-      case Menu::Result::Launch: apply_cheat_changes(); launch_game(menu.chosen()); break;
+      case Menu::Result::Launch:
+        apply_cheat_changes();
+        if (no_firmware) {
+          // Nothing ran: the game gets a session of its own, the way a launcher would start it.
+          std::fprintf(stderr, "launcher: %s, by direct boot\n", menu.chosen().c_str());
+          g_restart_args = command_line_for(argc, argv, rom_argi, menu.chosen());
+          setenv("DSPERATE_PICKED", "1", 1);
+          g_restart = true;
+          input.request_quit();
+          break;
+        }
+        launch_game(menu.chosen());
+        break;
       case Menu::Result::Quit: apply_cheat_changes(); input.request_quit(); break;
       case Menu::Result::Delete: {
         const std::string path = slot_path(menu.doomed_slot());
@@ -4394,6 +4415,12 @@ sdl_ready:
   ds::place_current_thread(ds::ThreadRole::Emu);
   ds::place_foreign_threads();
   while (!input.quit() && !g_signalled && (frame_limit == 0 || frames < static_cast<u64>(frame_limit))) {
+    // Without dumps the game list is all there is: nothing may close it into a machine with no menu.
+    if (no_firmware && (!paused || !menu.open())) {
+      menu.open_games();
+      set_paused(true);
+      menu_dirty = true;
+    }
     if (frames == 120) ds::place_foreign_threads();
     SDL_Event e;
     input.set_menu_open(menu.open());
@@ -4542,6 +4569,15 @@ sdl_ready:
         // a 256x192 scratch goes through the scaler like a frame.
         const bool on_canvas = display.canvas_capable();
         if (!on_canvas) menu.draw(ds_canvas(menu_fb[menu_screen].data()));
+        // Without dumps: what is missing, on the screen the list is not on.
+        // A dump that failed to load put every part on the stand-ins: that one is named, not "needed".
+        if (no_firmware)
+          ds::sdl::draw_notice(ds_canvas(menu_fb[1 - menu_screen].data()), tr("NO VALID FIRMWARE"),
+                               !bios_error.empty() ? (bios_error.find("firmware") != std::string::npos ? tr("FIRMWARE IS BAD") : tr("DS BIOS IS BAD"))
+                               : !nds.bios_native && nds.firmware_synthetic ? tr("BIOS AND FW NEEDED")
+                               : !nds.bios_native                           ? tr("DS BIOS NEEDED")
+                                                                            : tr("FIRMWARE NEEDED"),
+                               tr("GAMES START WITHOUT THE DS MENU"));
         ds::sdl::Display::Target target[2] = {};
         if (dual_window) sync_dual_modes(display, display2);
         bool scaled = display.begin_frame(target);
