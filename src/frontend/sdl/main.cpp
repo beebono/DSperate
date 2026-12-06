@@ -1461,14 +1461,18 @@ int  g_exit_code = 0;   // what main() returns to the supervisor when nothing re
 constexpr int kExitPowerOff = 70, kExitRelaunch = 72;
 int  g_control = -1;    // OSPERATE_CONTROL: DSperate's end of the supervisor's control socket
 
-// Asks the supervisor to put the handheld to sleep; true once it has woken (contract: control socket).
-bool request_suspend() {
-  if (g_control < 0 || send(g_control, "suspend", 7, MSG_NOSIGNAL) != 7) return false;
+// Asks the supervisor to put the handheld to sleep (contract: control socket). Woken, or woken with the
+// battery too low to go on (OSperate's sleep checks it on a timed wake every few hours), or not asleep at all.
+enum class Suspend { Woke, BatteryLow, Failed };
+Suspend request_suspend() {
+  if (g_control < 0 || send(g_control, "suspend", 7, MSG_NOSIGNAL) != 7) return Suspend::Failed;
   pollfd p{g_control, POLLIN, 0};
-  if (poll(&p, 1, 60000) <= 0) return false;   // monotonic: the time asleep does not count
+  if (poll(&p, 1, 60000) <= 0) return Suspend::Failed;   // monotonic: the time asleep does not count
   char reply[32];
   const ssize_t n = recv(g_control, reply, sizeof reply, 0);
-  return n == 7 && std::memcmp(reply, "resumed", 7) == 0;
+  if (n == 7 && std::memcmp(reply, "resumed", 7) == 0) return Suspend::Woke;
+  if (n == 11 && std::memcmp(reply, "battery-low", 11) == 0) return Suspend::BatteryLow;
+  return Suspend::Failed;
 }
 
 // The command line the supervisor starts next (contract: one argument a line, no argv[0]).
@@ -4890,7 +4894,8 @@ sdl_ready:
             flush_save();
             audio.close_for_sleep();
             if (leds_live) host_leds.before_sleep();
-            const bool woke = request_suspend();
+            const Suspend slept = request_suspend();
+            const bool woke = slept != Suspend::Failed;
             audio.open_after_sleep();
             if (leds_live) host_leds.after_sleep();
             pacer.reset();
@@ -4900,6 +4905,11 @@ sdl_ready:
             entering_sleep = false;
             if (!woke) { std::fprintf(stderr, "sleep: the supervisor could not suspend\n"); suspend_retry_at = after + 10000; }
             else std::fprintf(stderr, "sleep: woke\n");
+            if (slept == Suspend::BatteryLow) {   // as the power key held: the saves are written on the way out
+              std::fprintf(stderr, "power off: the battery is low\n");
+              g_exit_code = kExitPowerOff;
+              input.request_quit();
+            }
             nds.io.resync_rtc_clock();
             // A power-key sleep ends with the press that woke it; a closed lid keeps the console asleep (and goes again).
             if (key_closed) { key_closed = false; input.set_lid(lid.switch_closed() || host_lid_closed); }
