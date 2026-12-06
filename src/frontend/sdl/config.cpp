@@ -486,6 +486,13 @@ R"(# DSperate settings. Command-line flags override this file. Two files next
                                 # level, and each screen it switches off (a game's dark screen,
                                 # sleep). auto: only under OSperate's supervisor, where nothing else
                                 # runs them | on | off (the system's brightness left alone)
+# rtc_offset = 0                # seconds the console's clock runs ahead of this machine's (behind if
+                                # negative): where its own clock settings left it, kept as they are
+                                # changed (the DS menu's, a DSi's System Settings). Not under a replay
+# rtc_system_clock = auto       # a clock set on the console sets this machine's own clock and its
+                                # hardware RTC instead (/dev/rtc0, needs root), rtc_offset staying 0.
+                                # auto: only under OSperate's supervisor, where the console's
+                                # settings are the handheld's clock | true | false
 # brightness = 4                # the backlight level, 1-5 (the DSi's five), with host_backlight
                                 # running them. The DSi Menu's brightness button sets it too, and
                                 # it sets the DSi's own level

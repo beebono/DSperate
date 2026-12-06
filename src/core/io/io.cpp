@@ -666,9 +666,9 @@ void Io::rtc_seed() {
   nds_.sched.schedule(EventId::Rtc, r.next_tick, rtc_ev, 0);
 }
 
-// The date and time alone, from the host's local time.
+// The date and time alone, from the host's local time plus the offset the console's own clock settings left.
 void Io::rtc_seed_time() {
-  const std::time_t t = std::time(nullptr);
+  const std::time_t t = std::time(nullptr) + static_cast<std::time_t>(rtc_offset_s_);
   std::tm lt{};
 #if defined(_WIN32)
   localtime_s(&lt, &t);
@@ -686,6 +686,29 @@ void Io::rtc_seed_time() {
   else r.datetime[4] = static_cast<u8>(to_bcd(lt.tm_hour % 12) | (lt.tm_hour >= 12 ? 0x40 : 0));
   r.datetime[5] = to_bcd(lt.tm_min);
   r.datetime[6] = to_bcd(std::min(lt.tm_sec, 59));   // no leap seconds on this chip
+}
+
+s64 Io::rtc_offset_now() const {
+  // The chip's date and time and the host's local time, both as plain calendar seconds (no zone): their difference.
+  const Rtc& r = rtc;
+  std::tm g{};
+  g.tm_year = 100 + from_bcd(r.datetime[0]);
+  g.tm_mon = from_bcd(r.datetime[1] & 0x1F) - 1;
+  g.tm_mday = from_bcd(r.datetime[2] & 0x3F);
+  int hour = from_bcd(static_cast<u8>(r.datetime[4] & 0x3F));
+  if (!(r.status1 & 0x02) && (r.datetime[4] & 0x40)) hour += 12;   // 12-hour mode: the PM flag
+  g.tm_hour = hour;
+  g.tm_min = from_bcd(r.datetime[5] & 0x7F);
+  g.tm_sec = from_bcd(r.datetime[6] & 0x7F);
+  const std::time_t now = std::time(nullptr);
+  std::tm lt{};
+#if defined(_WIN32)
+  localtime_s(&lt, &now);
+  return static_cast<s64>(_mkgmtime(&g)) - static_cast<s64>(_mkgmtime(&lt));
+#else
+  localtime_r(&now, &lt);
+  return static_cast<s64>(timegm(&g)) - static_cast<s64>(timegm(&lt));
+#endif
 }
 
 void Io::start_rtc_clock() {
@@ -839,8 +862,8 @@ void Io::rtc_cmd_write(u8 v) {
     }
     break;
   case 0x40: if (pos == 1) { r.status2 = v; rtc_process_irq(2); } break;
-  case 0x20: if (pos >= 1 && pos <= 7) { r.datetime[pos - 1] = v; if (pos == 5) rtc_hour_written(); } break;
-  case 0x60: if (pos >= 1 && pos <= 3) { r.datetime[3 + pos] = v; if (pos == 1) rtc_hour_written(); } break;
+  case 0x20: if (pos >= 1 && pos <= 7) { r.datetime[pos - 1] = v; if (pos == 5) rtc_hour_written(); if (pos == 7) ++rtc_sets_; } break;
+  case 0x60: if (pos >= 1 && pos <= 3) { r.datetime[3 + pos] = v; if (pos == 1) rtc_hour_written(); if (pos == 3) ++rtc_sets_; } break;
   case 0x10: if (r.status2 & 0x04) { if (pos >= 1 && pos <= 3) r.alarm1[pos - 1] = v; } else if (pos == 1) r.alarm1[2] = v; break;
   case 0x50: if (pos >= 1 && pos <= 3) r.alarm2[pos - 1] = v; break;
   case 0x30: if (pos == 1) r.clock_adjust = v; break;

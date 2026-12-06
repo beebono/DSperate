@@ -12,6 +12,8 @@
 #include "frontend/sdl/volume_keys.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <vector>
 #include <cstring>
@@ -834,8 +836,38 @@ static void test_console_volume() {
   for (int l = 1; l < 31; ++l) CHECK(console_gain_q16(l) < console_gain_q16(l + 1));
 }
 
+// The console's clock as an offset from the host's: seeded with it, measured back, and a whole date and time
+// written by the console counted (a read is not).
+static void test_rtc_offset() {
+  auto np = std::make_unique<NDS>();
+  NDS& nds = *np;
+  nds.io.start_rtc_clock();
+  CHECK(std::llabs(static_cast<long long>(nds.io.rtc_offset_now())) <= 1);
+  nds.io.set_rtc_offset(3 * 86400 + 125);
+  nds.io.resync_rtc_clock();
+  CHECK(std::llabs(static_cast<long long>(nds.io.rtc_offset_now()) - (3 * 86400 + 125)) <= 1);
+
+  const u32 sets = nds.io.rtc_sets();
+  read_status1(nds);
+  CHECK_EQ(nds.io.rtc_sets(), sets);
+  nds.bus.dma_write16(Cpu::ARM7, 0x04000138, 0x0000);
+  nds.bus.dma_write16(Cpu::ARM7, 0x04000138, 0x0004);   // CS rising: start
+  rtc_send(nds, 0x26);                                    // write the date and time
+  for (u8 b : {0x30, 0x01, 0x15, 0x02, 0x10, 0x20, 0x00}) rtc_send(nds, b);   // 2030-01-15, Tuesday, 10:20:00
+  nds.bus.dma_write16(Cpu::ARM7, 0x04000138, 0x0000);
+  CHECK_EQ(nds.io.rtc_sets(), sets + 1);
+  std::tm g{};
+  g.tm_year = 130; g.tm_mon = 0; g.tm_mday = 15; g.tm_hour = 10; g.tm_min = 20;
+  const std::time_t now = std::time(nullptr);
+  std::tm lt{};
+  localtime_r(&now, &lt);
+  const long long want = static_cast<long long>(timegm(&g)) - static_cast<long long>(timegm(&lt));
+  CHECK(std::llabs(static_cast<long long>(nds.io.rtc_offset_now()) - want) <= 1);
+}
+
 int main() {
   test_backlight();
+  test_rtc_offset();
   test_console_volume();
   test_sd_empty_slot_times_out();
   test_camera_frames();

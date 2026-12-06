@@ -394,6 +394,8 @@ private:
   void rtc_seed();              // from host local time
   void rtc_seed_time();         // ... the date and time only
   bool rtc_host_clock_ = false; // survives reset()
+  u32  rtc_sets_ = 0;           // whole date-and-time or time writes, for the frontend to keep
+  s64  rtc_offset_s_ = 0;       // seconds added to the host's time when seeding; survives reset()
   // status1 bit 7 (power lost) clears on guest read and stays clear across
   // reset(); otherwise every reboot re-enters the setup wizard.
   bool rtc_power_lost_seen_ = false;
@@ -404,6 +406,12 @@ public:
   // Re-read the host clock into a running RTC (after the host slept, which
   // emulated time does not see). No-op unless start_rtc_clock() was called.
   void resync_rtc_clock() { if (rtc_host_clock_) rtc_seed(); }
+  // The console setting its own clock (the firmware's settings, a DSi's System Settings): a count of the writes of
+  // a whole date and time or a time (not the chip's reset), so the frontend can keep what was set as an offset from
+  // the host's clock, which every seed adds (now, after a reset, a resync, a loaded state). Not in a state.
+  u32  rtc_sets() const { return rtc_sets_; }
+  s64  rtc_offset_now() const;  // the chip's date and time less the host's local time, in seconds
+  void set_rtc_offset(s64 seconds) { rtc_offset_s_ = seconds; }
   void rtc_event();
   static void grid_rtc_event(NDS& nds, u32);   // DSi interleave grid
 private:

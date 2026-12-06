@@ -47,6 +47,7 @@
 #include "lid.h"
 #include "host_backlight.h"
 #include "host_battery.h"
+#include "host_clock.h"
 #include "volume_keys.h"
 #include "power_key.h"
 #include <fcntl.h>
@@ -2559,6 +2560,8 @@ sdl_ready:
   if (nds.dsi && dsi_title_lo && !dsi_menu) nds.dsi_autoload(dsi_title_lo);
   // Off in the core by default for reproducibility. Not under --replay: a
   // game reading the date would replay differently each time.
+  // The console's own clock: where its settings last set it, as an offset from the host's (emu.rtc_offset, seconds).
+  if (!replay) nds.io.set_rtc_offset(std::strtoll(cfg.str("emu.rtc_offset", "0").c_str(), nullptr, 10));
   if (!replay || rtc_host) nds.io.start_rtc_clock();
   else VLOG("rtc: frozen for the replay\n");
   if (replay && rtc_host) std::fprintf(stderr, "rtc: --rtc-host over a replay; this run is not reproducible\n");
@@ -2878,6 +2881,31 @@ sdl_ready:
     VLOG("volume: %d of 31\n", console_volume);
   };
   update_volume();
+  // The console setting its own clock (the firmware's settings, a DSi's System Settings) is kept: as the offset
+  // from the host's clock, or under OSperate's supervisor (emu.rtc_system_clock = auto) by moving the handheld's own
+  // clock and hardware RTC, the offset going back to 0. Once a frame; never for a replay or a recording.
+  const std::string rtc_system_mode = cfg.str("emu.rtc_system_clock", "auto");
+  const bool rtc_system = rtc_system_mode == "true" || (rtc_system_mode == "auto" && g_supervised);
+  u32 rtc_sets_seen = nds.io.rtc_sets();
+  const auto update_clock = [&] {
+    if (replay || record || nds.io.rtc_sets() == rtc_sets_seen) return;
+    rtc_sets_seen = nds.io.rtc_sets();
+    s64 offset = nds.io.rtc_offset_now();
+    if (rtc_system && offset != 0) {
+      std::string err;
+      if (ds::sdl::shift_system_clock(offset, err)) {
+        std::fprintf(stderr, "clock: the console set the handheld's clock (%+lld s)\n", static_cast<long long>(offset));
+        offset = 0;
+      } else {
+        std::fprintf(stderr, "clock: %s; kept as an offset\n", err.c_str());
+      }
+    }
+    nds.io.set_rtc_offset(offset);
+    VLOG("clock: offset %lld s\n", static_cast<long long>(offset));
+    cfg.set("emu.rtc_offset", std::to_string(offset));
+    if (!ds::sdl::Config::store(global_ini, "emu.rtc_offset", std::to_string(offset)))
+      std::fprintf(stderr, "settings: cannot write %s\n", global_ini.c_str());
+  };
   auto bl_seen = nds.io.backlight();   // only the console's changes count: a reset's registers are not a setting
   int bl_off_frames[2] = {0, 0};
   // Once a frame, and behind the paused menu. A screen goes dark once the console has kept it off for half a second
@@ -4864,6 +4892,7 @@ sdl_ready:
       }
       update_backlight(menu_over_live);
       update_volume();
+      update_clock();
       in.lid = input.lid();
       if (input.fake_mic()) input.fake_mic_frame(mic);
       else {
