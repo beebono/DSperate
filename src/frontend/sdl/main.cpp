@@ -1679,7 +1679,12 @@ static int run(int argc, char** argv) {
   const std::string console_nand = dsi_nand ? std::string(dsi_nand) : cfg.str("paths.dsi_nand");
   const bool dsi_files_ok = file_ok(console_nand) &&
                             file_ok(bios9i ? std::string(bios9i) : cfg.str("paths.bios9i")) && file_ok(bios7i ? std::string(bios7i) : cfg.str("paths.bios7i"));
-  if (rom_argi < 0 && !dsi_mode && cfg.str("loader.console", "ds") == "dsi") {
+  // off (the default): a CFW's launcher decides where to go, so no POWER CYCLE or SWAP rows either.
+  const std::string console_pick = cfg.str("loader.console", "off");
+  const bool console_rows = console_pick == "ds" || console_pick == "dsi";
+  if (!console_rows && console_pick != "off")
+    std::fprintf(stderr, "loader.console = %s: not off, ds or dsi; taken as off\n", console_pick.c_str());
+  if (rom_argi < 0 && !dsi_mode && console_pick == "dsi") {
     if (dsi_files_ok) { dsi_mode = true; dsi_mode_by = "loader.console = dsi"; dsi_nand = console_nand.c_str(); }
     else std::fprintf(stderr, "loader.console = dsi, but the DSi BIOS pair or NAND is missing: booting the DS menu\n");
   }
@@ -2979,8 +2984,9 @@ sdl_ready:
   const bool boot_dsi = nds.dsi;
   const bool ds_files_ok = !nds.dsi ? nds.can_boot_firmware()
                                     : file_ok(bios9) && file_ok(bios7) && file_ok(cfg.str("paths.firmware"));
-  menu.set_console_rows(nds.dsi ? (dsi_files_ok && !dsi_hle) : ds_files_ok,
-                        nds.dsi ? (ds_files_ok ? 1 : 0) : (dsi_files_ok ? 2 : 0));
+  if (console_rows)
+    menu.set_console_rows(nds.dsi ? (dsi_files_ok && !dsi_hle) : ds_files_ok,
+                          nds.dsi ? (ds_files_ok ? 1 : 0) : (dsi_files_ok ? 2 : 0));
   // Armed until a game is launched: after that the cart in the slot is real.
   bool launcher = boot_firmware && nds.cart != nullptr;
   nds.dsi_loader_watch = launcher && nds.dsi;
