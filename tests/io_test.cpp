@@ -7,6 +7,7 @@
 #include "core/nds.h"
 #include "core/input/input_log.h"
 #include "frontend/sdl/host_battery.h"
+#include "frontend/sdl/power_key.h"
 
 #include <cstdio>
 #include <fstream>
@@ -855,6 +856,27 @@ int main() {
     CHECK(is_charger("USB") && is_charger("Mains") && is_charger("USB_PD") && !is_charger("Battery"));
     CHECK(charging("Full", true, true) && !charging("Charging", false, true));   // a charger node decides
     CHECK(charging("Charging", false, false) && charging("Full", false, false) && !charging("Discharging", false, false));
+  }
+  // The power key under OSperate: a tap is a sleep, a 2 s hold a power off (once), and a wake's own press is neither.
+  {
+    using ds::sdl::PowerPress;
+    ds::sdl::PowerKeyState k;
+    CHECK(k.event(true, 0) == PowerPress::None);
+    CHECK(k.tick(400) == PowerPress::None);
+    CHECK(k.event(false, 500) == PowerPress::Short);
+    CHECK(k.event(true, 1000) == PowerPress::None);
+    CHECK(k.tick(2999) == PowerPress::None);
+    CHECK(k.tick(3000) == PowerPress::Long);
+    CHECK(k.tick(3500) == PowerPress::None);
+    CHECK(k.event(false, 4000) == PowerPress::None);           // the hold's release is not a tap
+    k.down = true;                                            // woke by a press still held
+    k.ignore_until_release(5000);
+    CHECK(k.event(false, 5100) == PowerPress::None);           // its release
+    CHECK(k.event(true, 5500) == PowerPress::None);            // still settling
+    CHECK(k.event(false, 5600) == PowerPress::None);
+    CHECK(k.tick(6000) == PowerPress::None);                   // settled, key up
+    CHECK(k.event(true, 7000) == PowerPress::None);
+    CHECK(k.event(false, 7100) == PowerPress::Short);
   }
   if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
   std::puts("io: ok");

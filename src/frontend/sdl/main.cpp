@@ -46,6 +46,10 @@
 #include "input.h"
 #include "lid.h"
 #include "host_battery.h"
+#include "power_key.h"
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
 #include "motion.h"
 #include "frontend/camera_image.h"
 #include "loader_cart.h"
@@ -1450,6 +1454,17 @@ std::vector<std::string> g_restart_args;
 bool g_supervised = false;
 int  g_exit_code = 0;   // what main() returns to the supervisor when nothing restarts here
 constexpr int kExitPowerOff = 70, kExitRelaunch = 72;
+int  g_control = -1;    // OSPERATE_CONTROL: DSperate's end of the supervisor's control socket
+
+// Asks the supervisor to put the handheld to sleep; true once it has woken (contract: control socket).
+bool request_suspend() {
+  if (g_control < 0 || send(g_control, "suspend", 7, MSG_NOSIGNAL) != 7) return false;
+  pollfd p{g_control, POLLIN, 0};
+  if (poll(&p, 1, 60000) <= 0) return false;   // monotonic: the time asleep does not count
+  char reply[32];
+  const ssize_t n = recv(g_control, reply, sizeof reply, 0);
+  return n == 7 && std::memcmp(reply, "resumed", 7) == 0;
+}
 
 // The command line the supervisor starts next (contract: one argument a line, no argv[0]).
 bool write_next_command(const std::vector<std::string>& args) {
@@ -2805,6 +2820,15 @@ sdl_ready:
   const bool battery_live = !replay && !record && cfg.flag("emu.host_battery", true) && host_battery.open();
   if (battery_live) VLOG("battery: %s\n", host_battery.name().c_str());
   u32 battery_wait = 0;   // frames to the next read
+  // Under the supervisor, the lid and the power key put the handheld to sleep, once the console has gone to sleep
+  // itself (its lid sound played). OSperate/docs/contract.md, the control socket.
+  const bool sleep_ctl = g_supervised && g_control >= 0 && !replay && !record;
+  ds::sdl::PowerKey power_key;
+  if (sleep_ctl) power_key.open();
+  bool host_lid_closed = false;   // the lid as the guest is shown it (a close held for Lid::kMinClosedFrames)
+  bool key_closed = false;        // the console's lid is closed for a power-key press, not the real one
+  bool entering_sleep = false;
+  u64  sleep_asked_at = 0, console_asleep_at = 0, suspend_retry_at = 0;
   int battery_pct = -2; bool battery_chg = false;
   std::vector<s16> mic, mic_raw;
   // ADC sits well off zero; one-pole DC blocker, ~25 Hz at 32768 Hz.
@@ -4692,6 +4716,47 @@ sdl_ready:
         input.set_lid(closed);
         if (closed) flush_save();
       }
+      host_lid_closed = closed;
+      if (sleep_ctl) {
+        const u64 now = SDL_GetTicks64();
+        const ds::sdl::PowerPress press = power_key.poll(now);
+        if (press == ds::sdl::PowerPress::Long) {
+          std::fprintf(stderr, "power off: the power key\n");
+          g_exit_code = kExitPowerOff;
+          input.request_quit();
+        } else if (press == ds::sdl::PowerPress::Short && !input.lid()) {
+          VLOG("sleep: the power key\n");
+          key_closed = true;
+          input.set_lid(true);
+          flush_save();
+        }
+        // The real lid (or a power-key press), not the guest's: a close is held for the guest past a
+        // wake, and its still-sleeping console would send the handheld straight back to sleep.
+        if (!key_closed && !lid.switch_closed()) {
+          entering_sleep = false;
+        } else if (input.lid() && now >= suspend_retry_at) {
+          if (!entering_sleep) { entering_sleep = true; sleep_asked_at = now; console_asleep_at = 0; }
+          if (nds.io.sleeping && !console_asleep_at) console_asleep_at = now;
+          // Asleep, and the lid sound's tail drained from the audio queue; or a game that never sleeps.
+          if ((console_asleep_at && now - console_asleep_at >= 200) || now - sleep_asked_at >= 3000) {
+            std::fprintf(stderr, "sleep: the console is %s; suspending\n", console_asleep_at ? "asleep" : "still awake");
+            flush_save();
+            audio.pause(true);
+            const bool woke = request_suspend();
+            audio.pause(false);
+            pacer.reset();
+            fs_debt_ms = 0;
+            const u64 after = SDL_GetTicks64();
+            power_key.ignore_until_release(after);
+            entering_sleep = false;
+            if (!woke) { std::fprintf(stderr, "sleep: the supervisor could not suspend\n"); suspend_retry_at = after + 10000; }
+            else std::fprintf(stderr, "sleep: woke\n");
+            nds.io.resync_rtc_clock();
+            // A power-key sleep ends with the press that woke it; a closed lid keeps the console asleep (and goes again).
+            if (key_closed) { key_closed = false; input.set_lid(lid.switch_closed() || host_lid_closed); }
+          }
+        }
+      }
       if (battery_live && battery_wait-- == 0) {
         battery_wait = 120;
         int pct; bool chg;
@@ -5555,6 +5620,10 @@ int main(int argc, char** argv) {
   if (FILE* f = std::fopen("/proc/self/coredump_filter", "w")) { std::fputs("0x31", f); std::fclose(f); }
 #endif
   if (const char* v = std::getenv("OSPERATE"); v && !std::strcmp(v, "1") && std::getenv("OSPERATE_RUN")) g_supervised = true;
+  if (const char* c = std::getenv("OSPERATE_CONTROL"); g_supervised && c && *c) {
+    g_control = std::atoi(c);
+    fcntl(g_control, F_SETFD, FD_CLOEXEC);   // not into a restart's process, nor the shaders' helpers
+  }
   const int rc = run(argc, argv);
   if (g_supervised && rc == 0) {
     if (g_restart) {

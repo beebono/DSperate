@@ -20,6 +20,9 @@ public:
   // Call once a frame. Returns true if state changed, stores it in `closed`.
   bool poll(bool& closed);
   bool has_switch() const { return fd_ >= 0; }
+  // The switch itself, as of the last poll: not what the guest is shown, which a close holds for
+  // kMinClosedFrames. False without one.
+  bool switch_closed() const { return fd_ >= 0 && closed_; }
 
   static constexpr int kMinClosedFrames = 60;
 
