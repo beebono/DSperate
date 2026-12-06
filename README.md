@@ -81,7 +81,7 @@ hardware. No DraStic code is in this tree. See [docs/techniques](docs/techniques
   `bios7.bin`, `firmware.bin`, never provided here) unlock the firmware menu and
   exact timing.
 
-### Nintendo DSi (experimental)
+### Nintendo DSi
 
 - **DSiWare without a NAND.** A `.nds` or `.cia` DSiWare title runs with only the
   BIOS dumps (all four: DS and DSi): DSperate synthesises the console, its
@@ -98,8 +98,8 @@ hardware. No DraStic code is in this tree. See [docs/techniques](docs/techniques
 - **Save states, the recompiler, idle skip and fastmem** all work in DSi sessions.
 - **DSi-enhanced game cards** run as the DS games they also are. With
   `emu.dsi_enhanced` (DSI ENHANCED GAMES in the menu, best set per game) and the
-  DSi BIOS pair they run as a DSi, booted straight from the card. Experimental,
-  and heavier: the DSi's CPU is twice as fast.
+  DSi BIOS pair they run as a DSi, booted straight from the card. Heavier: the
+  DSi's CPU is twice as fast.
 - **The DSP.** The three programs Nintendo's SDK gave games (AAC, G711,
   graphics) run as melonDS's high-level rewrites, with AAC decoded by FAAD2. Any
   other DSP program runs on teakra, exactly and far slower than real time on a

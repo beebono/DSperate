@@ -122,11 +122,11 @@ const char* kUsage =
     "                  override it per game, the filename one winning)\n"
     "  --version       print the release tag and the commit this was built from, and exit\n"
     "  --write-config F  write the default settings file (all keys commented) to F and exit\n"
-    "  --dsi-enhanced / --no-dsi-enhanced  EXPERIMENTAL. Run a DSi-enhanced game card as a DSi\n"
+    "  --dsi-enhanced / --no-dsi-enhanced  Run a DSi-enhanced game card as a DSi\n"
     "                  (emu.dsi_enhanced; needs the DSi BIOS pair, and runs heavier: the DSi's CPU is\n"
     "                  twice as fast). Off, such a card runs as the DS game it also is\n"
     "  --ds-mode       run a title that works on both consoles (hybrid homebrew) as a DS\n"
-    "  --dsi-mode      EXPERIMENTAL. Boot a DSi from its NAND (boot2, then the DSi Launcher)\n"
+    "  --dsi-mode      Boot a DSi from its NAND (boot2, then the DSi Launcher)\n"
     "                  instead of the DS menu. Needs the DSi BIOS pair (--bios9i F --bios7i F, or\n"
     "                  paths.bios9i/bios7i), a NAND dump with its nocash footer (--dsi-nand F, or\n"
     "                  paths.dsi_nand), --bios9/--bios7 as usual, and the DSi's firmware (--firmware,\n"
@@ -1882,7 +1882,7 @@ static int run(int argc, char** argv) {
     }
     nds.set_dsi(true);
     nds.dsi_hle_launch = true;   // NAND and settings made once the title is in the slot
-    std::fprintf(stderr, rom_shortcut ? "console: DSi, a title from its NAND without the DSi Menu (EXPERIMENTAL)\n" : "console: DSi without a NAND (EXPERIMENTAL)\n");
+    std::fprintf(stderr, rom_shortcut ? "console: DSi, a title from its NAND without the DSi Menu\n" : "console: DSi without a NAND\n");
   } else if (dsi_card) {
     // A game card in a DSi's slot: no NAND and no launcher, the card booted directly (NDS::setup_direct_boot_dsi).
     std::string err;
@@ -1890,7 +1890,7 @@ static int run(int argc, char** argv) {
     if (!nds.bios_native_dsi) { std::fprintf(stderr, "dsi bios: %s or %s not found\n", dsi_bios9i.c_str(), dsi_bios7i.c_str()); return 1; }
     if (!open_dsi_sd()) return 1;
     nds.set_dsi(true);
-    std::fprintf(stderr, "console: DSi, for a DSi-enhanced game card (EXPERIMENTAL)\n");
+    std::fprintf(stderr, "console: DSi, for a DSi-enhanced game card\n");
   } else if (dsi_mode) {
     std::string err;
     if (!nds.load_dsi_bios(dsi_bios9i, dsi_bios7i, &err)) { std::fprintf(stderr, "dsi bios: %s\n", err.c_str()); return 1; }
@@ -1962,7 +1962,7 @@ static int run(int argc, char** argv) {
     }
     nds.set_dsi(true);
     nds.dsi_nand_boot = true;   // reset() builds the DSi machine, setup_direct_boot() boots the NAND
-    std::fprintf(stderr, "console: DSi (EXPERIMENTAL)\n");
+    std::fprintf(stderr, "console: DSi\n");
   }
   nds.reset();
   // Sidecar beside the dump, not written into it (override_for above).
@@ -4227,7 +4227,7 @@ sdl_ready:
       import_dsiware_saves();
       sync_owner(dsi_paths);
       nand_writes_seen = nand_exported = nds.dsi_nand.writes;
-      std::fprintf(stderr, "launcher: %s on the DSi (EXPERIMENTAL)\n", pick.c_str());
+      std::fprintf(stderr, "launcher: %s on the DSi\n", pick.c_str());
     }
     // --save deliberately not carried over: it pins one file for the command-line ROM.
     launcher = false;
