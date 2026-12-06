@@ -334,6 +334,8 @@ u8 Io::spi_transfer(u8 value) {
         nds_.dsi_soft_reset_pending = true;
         nds_.cpu(Cpu::ARM7).halted = true;
       }
+      static const bool pm_log = std::getenv("DS_PM_LOG") != nullptr;   // every power chip write (backlights: reg 0 bits 2-3)
+      if (pm_log) std::fprintf(stderr, "[pm] reg %02x = %02x -> %02x (frame %llu)\n", full, value, p.regs[reg], (unsigned long long)nds_.frame_count);
       static const bool log = std::getenv("DS_MIC_LOG") != nullptr;
       if (log && (reg == 2 || reg == 3)) std::fprintf(stderr, "[mic] PMIC reg %u = %02x (frame %llu)\n", reg, value, (unsigned long long)nds_.frame_count);
       p.data = 0;

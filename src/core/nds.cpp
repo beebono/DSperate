@@ -542,6 +542,9 @@ void NDS::setup_direct_boot() {
   io.powcnt1 = 0x820F; gpu.set_powcnt(0x820F);
   io.powcnt2 = 0x0001; spu.set_powcnt2(0x0001);      // sound on, SOUNDBIAS centred, as the firmware leaves them
   spu.write(0x04000504, 16, 0x200);
+  // The power chip as the firmware hands it over: sound amplifier and both backlights on. Games change it by
+  // read-modify-write, so from the reset's zero they would keep both screens dark (OSperate follows them).
+  io.spi_pm.regs[0] = 0x0D;
   io.cart.romctrl |= 1u << 29;
   cart->setup_direct_boot();
   io.arm7_bios_prot = 0x1204;
