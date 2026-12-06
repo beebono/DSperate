@@ -1445,6 +1445,28 @@ namespace {
 bool g_restart = false;
 // POWER CYCLE / SWAP: the command line main() starts over with instead of its own.
 std::vector<std::string> g_restart_args;
+// Under OSperate's supervisor (OSperate/docs/contract.md): OSPERATE=1 and OSPERATE_RUN set. A restart
+// is then handed over ($OSPERATE_RUN/next, exit 72) rather than done here, and QUIT powers off.
+bool g_supervised = false;
+int  g_exit_code = 0;   // what main() returns to the supervisor when nothing restarts here
+constexpr int kExitPowerOff = 70, kExitRelaunch = 72;
+
+// The command line the supervisor starts next (contract: one argument a line, no argv[0]).
+bool write_next_command(const std::vector<std::string>& args) {
+  const std::string dir = std::getenv("OSPERATE_RUN");
+  const std::string tmp = dir + "/next.tmp", path = dir + "/next";
+  std::FILE* f = std::fopen(tmp.c_str(), "w");
+  if (!f) { std::fprintf(stderr, "osperate: cannot write %s: %s\n", tmp.c_str(), std::strerror(errno)); return false; }
+  for (size_t i = 1; i < args.size(); ++i) { std::fputs(args[i].c_str(), f); std::fputc('\n', f); }
+  const bool ok = std::fflush(f) == 0 && fsync(fileno(f)) == 0;
+  std::fclose(f);
+  if (!ok || std::rename(tmp.c_str(), path.c_str()) != 0) {
+    std::fprintf(stderr, "osperate: cannot write %s: %s\n", path.c_str(), std::strerror(errno));
+    std::remove(tmp.c_str());
+    return false;
+  }
+  return true;
+}
 
 // The command line again without the game: the ROM (argument `rom_argi`) and
 // every flag that only means something for it or picks the console, then
@@ -2993,6 +3015,7 @@ sdl_ready:
   const bool boot_dsi = nds.dsi;
   const bool ds_files_ok = !nds.dsi ? nds.can_boot_firmware()
                                     : file_ok(bios9) && file_ok(bios7) && file_ok(cfg.str("paths.firmware"));
+  menu.set_quit_powers_off(g_supervised);
   if (console_rows)
     menu.set_console_rows(nds.dsi ? (dsi_files_ok && !dsi_hle) : ds_files_ok,
                           nds.dsi ? (ds_files_ok ? 1 : 0) : (dsi_files_ok ? 2 : 0));
@@ -4345,7 +4368,11 @@ sdl_ready:
         }
         launch_game(menu.chosen());
         break;
-      case Menu::Result::Quit: apply_cheat_changes(); input.request_quit(); break;
+      case Menu::Result::Quit:
+        apply_cheat_changes();
+        if (g_supervised) { std::fprintf(stderr, "power off\n"); g_exit_code = kExitPowerOff; }
+        input.request_quit();
+        break;
       case Menu::Result::Delete: {
         const std::string path = slot_path(menu.doomed_slot());
         if (std::remove(path.c_str()) != 0) std::fprintf(stderr, "state: cannot delete %s: %s\n", path.c_str(), std::strerror(errno));
@@ -4995,11 +5022,23 @@ sdl_ready:
       }
     }
 
+    if (nds.exit_requested && g_supervised) {
+      // Back to the menu: no `next`, so the supervisor's own command (the menu loader.console names).
+      std::fprintf(stderr, "dsi: the title has left (a soft reset); back to the menu\n");
+      g_exit_code = kExitRelaunch;
+    }
     if (nds.exit_requested) {
-      std::fprintf(stderr, "dsi: the title has left (a soft reset); quitting\n");
+      if (!g_supervised) std::fprintf(stderr, "dsi: the title has left (a soft reset); quitting\n");
       flush_save();
       input.request_quit();
       nds.exit_requested = false;
+    }
+    if (nds.power_off && g_supervised) {
+      // The console turned itself off (the DSi Menu's power-off, the DS power line): so does the handheld.
+      std::fprintf(stderr, "power off: by the console\n");
+      nds.power_off = false;
+      g_exit_code = kExitPowerOff;
+      input.request_quit();
     }
     if (nds.power_off) {
       if (boot_firmware) {
@@ -5515,7 +5554,17 @@ int main(int argc, char** argv) {
   // backtrace needs stay in.
   if (FILE* f = std::fopen("/proc/self/coredump_filter", "w")) { std::fputs("0x31", f); std::fclose(f); }
 #endif
+  if (const char* v = std::getenv("OSPERATE"); v && !std::strcmp(v, "1") && std::getenv("OSPERATE_RUN")) g_supervised = true;
   const int rc = run(argc, argv);
+  if (g_supervised && rc == 0) {
+    if (g_restart) {
+      std::vector<std::string> args = g_restart_args;
+      if (args.empty()) args.assign(argv, argv + argc);
+      write_next_command(args);   // or none: the supervisor's own command, the menu
+      return kExitRelaunch;
+    }
+    return g_exit_code;
+  }
   if (g_restart && rc == 0) {
     std::vector<char*> args;
     for (std::string& a : g_restart_args) args.push_back(a.data());

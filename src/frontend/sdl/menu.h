@@ -169,6 +169,8 @@ public:
   // POWER CYCLE where the console's menu can boot; SWAP TO DS / SWAP TO DSi
   // where the other console's can (swap_to: 0 none, 1 the DS, 2 the DSi).
   void set_console_rows(bool power_cycle, int swap_to) { power_cycle_ = power_cycle; swap_to_ = swap_to; }
+  // Under OSperate's supervisor QUIT shuts the handheld down, and says so.
+  void set_quit_powers_off(bool on) { quit_powers_off_ = on; }
   void set_games(const std::vector<GameEntry>* games) { games_ = games; }
   // Raised as the launcher's own modal page: not reached from the root menu,
   // and B does not back out (nothing behind it -- the loader cart has faded
@@ -280,6 +282,7 @@ private:
   bool have_options() const { return host_ != nullptr; }
   bool have_states() const { return !net_session_; }
   bool power_cycle_ = false;
+  bool quit_powers_off_ = false;
   int  swap_to_ = 0;
   std::string root_label(int item) const;   // a table row's text (SWAP names its console)
   // The table a settings page shows, and where its row state lives.

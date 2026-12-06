@@ -371,6 +371,7 @@ bool Menu::root_visible(int item) const {
 std::string Menu::root_label(int item) const {
   if (!kRoot[item].label) return slot_row_text(0);
   if (kRoot[item].result == Result::Swap && swap_to_ == 1) return tr("SWAP TO DS");
+  if (kRoot[item].result == Result::Quit && quit_powers_off_) return tr("POWER OFF");
   return tr(kRoot[item].label);
 }
 
