@@ -1504,7 +1504,7 @@ void Io::bptwl_reset() {
   r[0x12] = 0x00;                 // IRQ mode
   r[0x20] = 0x8F; r[0x21] = 0x07; // battery: charging, full
   r[0x30] = 0x13; r[0x31] = 0x00; // camera power
-  r[0x40] = 0x1F;                 // volume
+  r[0x40] = dsi_volume_;          // volume: the level the console last had
   r[0x41] = dsi_backlight_;       // backlight: the level the console last had
   r[0x60] = 0x00; r[0x61] = 0x01; r[0x62] = 0x50; r[0x63] = 0x00;
   for (u32 i = 0x70; i <= 0x77; ++i) r[i] = 0x00;   // 0x70 = boot flag
@@ -1557,15 +1557,23 @@ void Io::bptwl_irq(u8 flags) {
   if (dsi.bptwl_regs[0x12] & 0x01) request_irq2(IRQ2_BPTWL);
 }
 
-void Io::dsi_volume_button(bool up) {
-  if (!nds_.dsi) return;
+void Io::set_dsi_volume(int level) {
+  dsi_volume_ = static_cast<u8>(level < 0 ? 0 : level > 31 ? 31 : level);
+  dsi.bptwl_regs[0x40] = dsi_volume_;
+}
+
+int Io::volume_step(int level, bool up) {
   // The 32 volume steps as the keys walk them (melonDS's tables, read off the hardware).
   static constexpr u8 down_to[32] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x03, 0x04, 0x05, 0x06, 0x06, 0x07, 0x08, 0x09, 0x0A,
                                      0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A};
   static constexpr u8 up_to[32]   = {0x02, 0x03, 0x06, 0x07, 0x08, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14,
                                      0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F};
-  u8& vol = dsi.bptwl_regs[0x40];
-  vol = (up ? up_to : down_to)[vol & 0x1F];
+  return (up ? up_to : down_to)[level & 0x1F];
+}
+
+void Io::dsi_volume_button(bool up) {
+  if (!nds_.dsi) return;
+  set_dsi_volume(volume_step(dsi_volume(), up));
   bptwl_irq(0x40);
 }
 
@@ -1611,7 +1619,7 @@ void Io::bptwl_write(u8 value, bool last) {
     dsi.bptwl_pos = 0xFFFFFFFF;
     return;
   }
-  if (p == 0x40) value &= 0x1F;
+  if (p == 0x40) { value &= 0x1F; dsi_volume_ = value; }
   if (p == 0x41) { if (value > 4) value = 4; dsi_backlight_ = value; }   // kept through a reset, as the BPTWL does
   if (p == 0x11 || p == 0x12 || p == 0x21 || p == 0x30 || p == 0x31 || p == 0x40 || p == 0x41 || p == 0x60 || p == 0x63 ||
       (p >= 0x70 && p <= 0x77) || p == 0x80 || p == 0x81)

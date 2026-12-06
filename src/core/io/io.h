@@ -220,6 +220,13 @@ public:
   // reset, as the BPTWL keeps it through power-off. Not in a state.
   void set_backlight_level(int level);
   u8   dsi_backlight_ = 0x04;
+  // The DSi's volume, BPTWL register 0x40 (0-31): read by the frontend, which
+  // plays at it under OSperate, and set from it: now and after a reset, as
+  // the BPTWL keeps it through power-off. Not in a state.
+  int  dsi_volume() const { return dsi.bptwl_regs[0x40] & 0x1F; }
+  void set_dsi_volume(int level);
+  static int volume_step(int level, bool up);   // one press of a DSi's volume key, from `level`
+  u8   dsi_volume_ = 0x1F;
   void bptwl_irq(u8 flags);
   bool bptwl_power_down_ = false, bptwl_power_shut_ = false;   // this press: held, and its shutdown flag raised
   u64  bptwl_power_since_ = 0;

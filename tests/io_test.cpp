@@ -9,6 +9,7 @@
 #include "frontend/sdl/host_backlight.h"
 #include "frontend/sdl/host_battery.h"
 #include "frontend/sdl/power_key.h"
+#include "frontend/sdl/volume_keys.h"
 
 #include <cstdio>
 #include <fstream>
@@ -796,8 +797,46 @@ static void test_backlight() {
   CHECK_EQ(controller_address("/proc/device-tree/panel/x"), -1LL);
 }
 
+// The DSi's volume kept through a reset; the keys' steps and holds; the console gain's curve.
+static void test_console_volume() {
+  auto dp = std::make_unique<NDS>();
+  NDS& d = *dp;
+  d.dsi = true;
+  d.io.set_dsi_volume(12);
+  d.io.bptwl_reset();
+  CHECK_EQ(d.io.dsi_volume(), 12);
+  d.io.dsi_volume_button(true);
+  CHECK_EQ(d.io.dsi_volume(), 0x11);                 // the hardware's walk from 12
+  d.io.bptwl_reset();
+  CHECK_EQ(d.io.dsi_volume(), 0x11);
+  CHECK_EQ(ds::io::Io::volume_step(31, true), 31);
+  CHECK_EQ(ds::io::Io::volume_step(1, false), 0);
+  CHECK_EQ(ds::io::Io::volume_step(0, true), 2);
+
+  ds::sdl::VolumeKeysState k;
+  CHECK_EQ(k.event(true, true, 1000), 1);           // a press is a step
+  CHECK_EQ(k.tick(1200), 0);                          // before the delay
+  CHECK_EQ(k.tick(1400), 1);                          // the first repeat
+  CHECK_EQ(k.tick(1450), 0);
+  CHECK_EQ(k.tick(1520), 1);
+  CHECK_EQ(k.tick(5000), 1);                          // a stall is one step
+  CHECK_EQ(k.tick(5050), 0);
+  CHECK_EQ(k.event(true, false, 5060), 0);
+  CHECK_EQ(k.tick(9000), 0);                          // released
+  CHECK_EQ(k.event(false, true, 9000), -1);
+  CHECK_EQ(k.event(true, false, 9010), 0);           // the other key's release leaves this hold
+  CHECK_EQ(k.tick(9400), -1);
+
+  using ds::sdl::console_gain_q16;
+  CHECK_EQ(console_gain_q16(0), 0u);
+  CHECK_EQ(console_gain_q16(31), 65536u);
+  CHECK(console_gain_q16(1) > 0);
+  for (int l = 1; l < 31; ++l) CHECK(console_gain_q16(l) < console_gain_q16(l + 1));
+}
+
 int main() {
   test_backlight();
+  test_console_volume();
   test_sd_empty_slot_times_out();
   test_camera_frames();
   test_div();

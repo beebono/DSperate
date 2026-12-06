@@ -159,9 +159,9 @@ void Audio::push(NDS& nds, bool drop) {
     }
     s16* out = out_.data();
     if (muted_) std::memset(out, 0, m * 4);
-    else if (volume_ != 100) {
-      const int g = volume_ * 256 / 100;
-      for (size_t i = 0; i < m * 2; ++i) out[i] = static_cast<s16>((out[i] * g) >> 8);
+    else if (volume_ != 100 || gain_q16_ != 65536) {
+      const s32 g = static_cast<s32>(static_cast<u64>(gain_q16_) * volume_ / 100);   // Q16
+      for (size_t i = 0; i < m * 2; ++i) out[i] = static_cast<s16>((out[i] * g) >> 16);
     }
     SDL_QueueAudio(dev_, out, static_cast<u32>(m * 4));
   }

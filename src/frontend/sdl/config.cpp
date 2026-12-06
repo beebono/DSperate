@@ -359,6 +359,10 @@ R"(# DSperate settings. Command-line flags override this file. Two files next
 [audio]
 # enabled = true
 # volume = 100                  # 0..100
+# console_volume = 20           # the console's volume, 0-31 (a DSi's 32 steps, 1.25 dB apart; 0 is
+                                # silent), under OSperate's supervisor, where the handheld's volume
+                                # keys are the console's: on a DSi they press its own, on a DS they
+                                # walk the same steps. Kept as the keys leave it
 # driver = pipewire             # SDL audio backend tried first (pipewire, alsa, pulseaudio...); empty =
                                 # SDL's choice; SDL_AUDIODRIVER overrides
 # native_rate = true            # open the device at its own rate and resample here (false: 32768 Hz,

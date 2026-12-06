@@ -47,6 +47,7 @@
 #include "lid.h"
 #include "host_backlight.h"
 #include "host_battery.h"
+#include "volume_keys.h"
 #include "power_key.h"
 #include <fcntl.h>
 #include <poll.h>
@@ -2844,6 +2845,39 @@ sdl_ready:
     host_backlight.set_level(bl_level);
     nds.io.set_backlight_level(bl_level);
   }
+  // Under the supervisor the volume keys are the console's. On a DSi they press its own keys, and its level (BPTWL
+  // 0x40, which it keeps through resets) is what plays; on a DS they walk the same 32 steps. audio.console_volume
+  // carries the level from run to run, and from the DSi Menu to a DS game started from it.
+  ds::sdl::VolumeKeys volume_keys;
+  const bool volume_live = g_supervised && !replay && !record;
+  if (volume_live) volume_keys.open();
+  int console_volume = std::clamp(cfg.num("audio.console_volume", 20), 0, 31);
+  int volume_applied = -1;
+  u64 volume_store_at = 0;   // written to the config once the keys have been still a second
+  if (volume_live) nds.io.set_dsi_volume(console_volume);
+  const auto update_volume = [&] {
+    if (!volume_live) return;
+    const u64 now = SDL_GetTicks64();
+    for (int steps = volume_keys.poll(now); steps; steps += steps > 0 ? -1 : 1) {
+      if (nds.dsi) nds.io.dsi_volume_button(steps > 0);
+      else console_volume = ds::io::Io::volume_step(console_volume, steps > 0);
+    }
+    if (nds.dsi) console_volume = nds.io.dsi_volume();
+    if (console_volume == volume_applied) {
+      if (volume_store_at && now >= volume_store_at) {
+        volume_store_at = 0;
+        cfg.set("audio.console_volume", std::to_string(console_volume));
+        if (!ds::sdl::Config::store(global_ini, "audio.console_volume", std::to_string(console_volume)))
+          std::fprintf(stderr, "settings: cannot write %s\n", global_ini.c_str());
+      }
+      return;
+    }
+    if (volume_applied >= 0) volume_store_at = now + 1000;
+    volume_applied = console_volume;
+    audio.set_gain_q16(ds::sdl::console_gain_q16(console_volume));
+    VLOG("volume: %d of 31\n", console_volume);
+  };
+  update_volume();
   auto bl_seen = nds.io.backlight();   // only the console's changes count: a reset's registers are not a setting
   int bl_off_frames[2] = {0, 0};
   // Once a frame, and behind the paused menu. A screen goes dark once the console has kept it off for half a second
@@ -4663,6 +4697,7 @@ sdl_ready:
       // Nothing runs behind the menu, so composite only on a change.
       pump_menu();
       update_backlight(menu.open());
+      update_volume();
       if (menu.open() && (menu_dirty || menu.dirty())) {
         menu_dirty = false;
         menu.clear_dirty();
@@ -4828,6 +4863,7 @@ sdl_ready:
         }
       }
       update_backlight(menu_over_live);
+      update_volume();
       in.lid = input.lid();
       if (input.fake_mic()) input.fake_mic_frame(mic);
       else {
@@ -5661,6 +5697,7 @@ sdl_ready:
   ds::prof::report();
   lid.close();
   host_backlight.close();
+  volume_keys.close();
   mic_alsa.close();
   input.close();
   audio.close();

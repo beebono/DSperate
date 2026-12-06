@@ -83,6 +83,8 @@ public:
 
   void set_volume(int percent);   // 0..100
   int  volume() const { return volume_; }
+  // On top of the volume: the console's own, as a Q16 factor (65536: unity). OSperate's volume keys.
+  void set_gain_q16(u32 g) { gain_q16_ = g > 65536 ? 65536 : g; }
   void set_muted(bool m) { muted_ = m; }
   bool muted() const { return muted_; }
   void pause(bool p);       // stop the device and drop what is queued
@@ -146,6 +148,7 @@ private:
   double trim_ = 0.0;    // controller's correction, as a fraction of the nominal rate
   double in_rate_ = 0.0;   // SPU's real rate (32728.5 on DS; not integral), 0 until first push
   int  volume_ = 100;
+  u32  gain_q16_ = 65536;
   bool muted_ = false;
 };
 
