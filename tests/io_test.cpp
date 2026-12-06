@@ -11,6 +11,7 @@
 #include "frontend/sdl/power_key.h"
 #include "frontend/sdl/volume_keys.h"
 #include "frontend/sdl/headphone_jack.h"
+#include "frontend/sdl/host_leds.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -802,6 +803,27 @@ static void test_backlight() {
 
 // The DSi's volume kept through a reset; the keys' steps and holds; the console gain's curve.
 // The headphone jack: a plug's bouncing contact settles before the sound moves, once.
+// The power LED follows the console's battery-low bit: green, red blinking when low, steady red asleep.
+static void test_power_led() {
+  auto np = std::make_unique<NDS>();
+  NDS& nds = *np;
+  nds.io.set_host_battery(80, false);
+  CHECK(!nds.io.battery_low());
+  nds.io.set_host_battery(30, false);
+  CHECK(!nds.io.battery_low());                      // still "half"
+  nds.io.set_host_battery(29, false);
+  CHECK(nds.io.battery_low());                       // the console's own low threshold
+  nds.io.set_host_battery(29, true);
+  CHECK(nds.io.battery_low());                       // charging does not clear it
+  nds.io.set_host_battery(-1, false);
+  CHECK(!nds.io.battery_low());                      // no host battery: full
+  using S = ds::sdl::HostLeds::State;
+  CHECK(ds::sdl::host_leds::state_for(false, false) == S::Green);
+  CHECK(ds::sdl::host_leds::state_for(false, true) == S::Green);
+  CHECK(ds::sdl::host_leds::state_for(true, false) == S::RedBlink);
+  CHECK(ds::sdl::host_leds::state_for(true, true) == S::RedSteady);
+}
+
 static void test_headphone_jack() {
   using J = ds::sdl::HeadphoneJackState;
   J j;
@@ -893,6 +915,7 @@ int main() {
   test_rtc_offset();
   test_console_volume();
   test_headphone_jack();
+  test_power_led();
   test_sd_empty_slot_times_out();
   test_camera_frames();
   test_div();

@@ -46,6 +46,7 @@
 #include "input.h"
 #include "lid.h"
 #include "host_backlight.h"
+#include "host_leds.h"
 #include "host_battery.h"
 #include "host_clock.h"
 #include "volume_keys.h"
@@ -2840,6 +2841,10 @@ sdl_ready:
   // settings row moving it together) and each screen's on/off. emu.host_backlight: auto runs them only under
   // OSperate's supervisor, where nothing else does; elsewhere the system's own brightness is left alone.
   ds::sdl::HostBacklight host_backlight;
+  // The power LED is the console's: green, red blinking once its battery reads low (emu.host_leds).
+  ds::sdl::HostLeds host_leds;
+  const std::string leds_mode = cfg.str("emu.host_leds", "auto");
+  const bool leds_live = !replay && !record && (leds_mode == "on" || (leds_mode == "auto" && g_supervised)) && host_leds.open();
   const std::string backlight_mode = cfg.str("emu.host_backlight", "auto");
   const bool backlight_live = !replay && !record && (backlight_mode == "on" || (backlight_mode == "auto" && g_supervised)) &&
                               host_backlight.open();
@@ -4741,6 +4746,7 @@ sdl_ready:
       // Nothing runs behind the menu, so composite only on a change.
       pump_menu();
       update_backlight(menu.open());
+      if (leds_live) host_leds.set_low(nds.io.battery_low());
       update_volume();
       update_jack();
       if (menu.open() && (menu_dirty || menu.dirty())) {
@@ -4883,8 +4889,10 @@ sdl_ready:
             std::fprintf(stderr, "sleep: the console is %s; suspending\n", console_asleep_at ? "asleep" : "still awake");
             flush_save();
             audio.close_for_sleep();
+            if (leds_live) host_leds.before_sleep();
             const bool woke = request_suspend();
             audio.open_after_sleep();
+            if (leds_live) host_leds.after_sleep();
             pacer.reset();
             fs_debt_ms = 0;
             const u64 after = SDL_GetTicks64();
@@ -4908,6 +4916,7 @@ sdl_ready:
         }
       }
       update_backlight(menu_over_live);
+      if (leds_live) host_leds.set_low(nds.io.battery_low());
       update_volume();
       update_jack();
       update_clock();
@@ -5744,6 +5753,7 @@ sdl_ready:
   ds::prof::report();
   lid.close();
   host_backlight.close();
+  host_leds.close();
   volume_keys.close();
   headphone_jack.close();
   mic_alsa.close();

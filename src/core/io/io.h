@@ -216,6 +216,9 @@ public:
   // original DS has no levels and never writes register 4.
   struct Backlight { bool upper = true, lower = true; int level = 5; };
   Backlight backlight() const;
+  // The power chip's battery-low bit (register 1): where the console reads its battery as low, which turns a DS's
+  // power LED red. Set from the host battery (set_host_battery).
+  bool battery_low() const { return spi_pm.regs[1] & 1; }
   // The DSi's level (1-5), from the frontend: register 0x41 now and after a
   // reset, as the BPTWL keeps it through power-off. Not in a state.
   void set_backlight_level(int level);
