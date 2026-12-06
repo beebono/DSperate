@@ -353,8 +353,72 @@ static void test_access_point_stamp() {
   CHECK(fw == full);
 }
 
+// The old hacked dump whose boot code reads a copy of the header at 0x380
+// from the end (Wi-Fi slot 3 and the page after): a game's WFC settings over
+// it must not keep the firmware from booting, through an override or a reset.
+static void test_hacked_dump_boot_copy() {
+  using namespace ds;
+  constexpr u32 kAt = 0x40000 - 0x380, kLen = 0x180;
+  // A plain dump has no copy.
+  write_dump({});
+  {
+    auto nds_heap = std::make_unique<NDS>();
+    load(*nds_heap);
+    CHECK(!nds_heap->firmware_has_boot_copy());
+  }
+  // The hacked one: the header again at the tail, bytes 0x0C-0x13 its own,
+  // and two networks of the player's in slots 1 and 2.
+  std::vector<u8> fw = bios::generate_firmware({});
+  for (int i = 0; i < 2; ++i) {
+    u8* ap = fw.data() + 0x3FA00 + i * 0x100;
+    bios::fill_access_point(ap, true, false);
+    std::strcpy(reinterpret_cast<char*>(ap + 0x40), i ? "Upstairs" : "HomeNet");
+    const u16 c = bios::crc16(ap, 0xFE, 0);
+    ap[0xFE] = static_cast<u8>(c); ap[0xFF] = static_cast<u8>(c >> 8);
+  }
+  std::memcpy(fw.data() + kAt, fw.data(), kLen);
+  std::memset(fw.data() + kAt + 0x0C, 0x5A, 8);
+  {
+    std::ofstream f(kFw, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(fw.data()), static_cast<std::streamsize>(fw.size()));
+  }
+  const std::vector<u8> copy(fw.begin() + kAt, fw.begin() + kAt + kLen);
+  auto copy_intact = [&](const NDS& n) { return std::memcmp(n.firmware.data() + kAt, copy.data(), kLen) == 0; };
+  std::remove(kOvr);
+  {
+    auto nds_heap = std::make_unique<NDS>();
+    NDS& nds = *nds_heap;
+    load(nds);
+    CHECK(nds.firmware_has_boot_copy());
+    CHECK(nds.firmware_ap_slot == -1);   // slot 3 is free but not the emulated AP's to take
+    CHECK(copy_intact(nds));
+    // A game clears all three slots the way WFC setup does, then saves.
+    for (u32 off = 0x3FA00; off < 0x3FD00; off += 0x100) {
+      bios::fill_access_point(nds.firmware.data() + off, false, false);
+      nds.firmware_written(off);
+    }
+    CHECK(!copy_intact(nds));
+    std::string err;
+    CHECK(nds.save_firmware_override(kOvr, err));
+    // Back to the firmware without leaving: the reset puts the copy back.
+    nds.reset();
+    CHECK(copy_intact(nds));
+  }
+  {
+    auto nds_heap = std::make_unique<NDS>();
+    NDS& nds = *nds_heap;
+    load(nds);
+    std::string err;
+    CHECK(nds.load_firmware_override(kOvr, err));
+    CHECK(copy_intact(nds));
+    CHECK(nds.firmware_ap_slot == 0);   // the cleared slot 1 takes the emulated AP
+  }
+  std::remove(kOvr);
+}
+
 int main() {
   test_access_point_stamp();
+  test_hacked_dump_boot_copy();
   test_round_trip();
   test_one_field_at_a_time();
   test_sidecar_round_trip();

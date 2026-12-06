@@ -48,6 +48,7 @@ NDS::~NDS() { gpu.stop_jobs(); }
 
 void NDS::reset() {
   cheats.forget_writes();   // the journal's originals belong to the pre-reset machine
+  restore_firmware_boot_copy();   // a game's WFC settings may have written over it this session
   normalise_touch_calibration();
   normalise_boot_mode();
   sched.reset();
@@ -115,6 +116,23 @@ void NDS::normalise_boot_mode() {
   }
 }
 
+// The hacked dump's header copy (see fw_boot_copy in nds.h): the image's
+// first 0x180 bytes again at 0x380 from its end, bytes 0x0C-0x13 aside (the
+// hack's own). The check is melonDS's (EmuSettingsDialog), written anew.
+static bool fw_header_copy_at_tail(const std::vector<u8>& fw) {
+  constexpr u32 kLen = 0x180, kFromEnd = 0x380;
+  if (fw.size() < 0x20000) return false;
+  const u8* tail = fw.data() + fw.size() - kFromEnd;
+  for (u32 i = 0; i < kLen; ++i)
+    if ((i < 0x0C || i >= 0x14) && tail[i] != fw[i]) return false;
+  return true;
+}
+
+void NDS::restore_firmware_boot_copy() {
+  if (fw_boot_copy.empty() || firmware.size() < 0x380) return;
+  std::memcpy(firmware.data() + firmware.size() - 0x380, fw_boot_copy.data(), fw_boot_copy.size());
+}
+
 bool NDS::load_bios(const std::string& p9, const std::string& p7, const std::string& pfw,
                     const bios::UserSettings& user, std::string* err) {
   auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
@@ -151,9 +169,12 @@ bool NDS::load_bios(const std::string& p9, const std::string& p7, const std::str
   fw_foreign_pages.clear();
   fw_sync_stamp[0] = fw_sync_stamp[1] = 0;
   fw_sync_dirty = fw_override_user = false;
+  fw_boot_copy.clear();
+  if (!firmware_synthetic && fw_header_copy_at_tail(firmware))
+    fw_boot_copy.assign(firmware.end() - 0x380, firmware.end() - 0x200);
   normalise_touch_calibration();
   normalise_boot_mode();
-  firmware_ap_slot = bios::stamp_access_point(firmware);
+  firmware_ap_slot = bios::stamp_access_point(firmware, firmware_has_boot_copy() ? 2 : 3);
   return true;
 }
 
@@ -315,9 +336,11 @@ bool NDS::load_firmware_override(const std::string& path, std::string& err) {
   }
   if (v2) { fw_sync_stamp[0] = head[4]; fw_sync_stamp[1] = head[5]; }
   // An override may carry a real calibration from the firmware's wizard; normalise again over it.
+  // Saved while a game's WFC settings had overwritten the hacked dump's boot copy: the copy wins.
+  restore_firmware_boot_copy();
   normalise_touch_calibration();
   normalise_boot_mode();
-  firmware_ap_slot = bios::stamp_access_point(firmware);   // again, over the override's pages
+  firmware_ap_slot = bios::stamp_access_point(firmware, firmware_has_boot_copy() ? 2 : 3);   // again, over the override's pages
   return true;
 }
 

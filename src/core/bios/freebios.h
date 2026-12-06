@@ -44,7 +44,9 @@ inline constexpr const char* kAccessPointSsid = "DSperate-AP";
 void fill_access_point(u8* ap, bool configured, bool dsi);
 // Places the emulated AP in the first unconfigured slot of three below the
 // user settings, unless already present. Returns the slot (0-2), or -1.
-int stamp_access_point(std::vector<u8>& firmware);
+// `slots` limits it to the first N (2 where slot 3 holds a hacked firmware's
+// boot copy: NDS::fw_boot_copy).
+int stamp_access_point(std::vector<u8>& firmware, int slots = 3);
 
 u16 crc16(const u8* data, u32 len, u16 start);
 

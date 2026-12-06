@@ -94,14 +94,14 @@ void fill_access_point(u8* ap, bool configured, bool dsi) {
   w16(ap + 0xFE, crc16(ap, 0xFE, 0x0000));
 }
 
-int stamp_access_point(std::vector<u8>& fw) {
+int stamp_access_point(std::vector<u8>& fw, int slots) {
   if (fw.size() < 0x20000) return -1;
   const u32 user = static_cast<u32>(fw[0x20] | (fw[0x21] << 8)) << 3;
   if (user < 0x400 || user + 0x100 > fw.size()) return -1;
   const u32 base = user - 0x400;
   const bool dsi = fw[0x1D] == 0x57;
   int free_slot = -1;
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < 3 && i < slots; ++i) {
     const u8* ap = fw.data() + base + i * 0x100;
     const bool valid = crc16(ap, 0xFE, 0x0000) == static_cast<u16>(ap[0xFE] | (ap[0xFF] << 8));
     if (valid && ap[0xE7] != 0xFF) {

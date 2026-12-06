@@ -1811,6 +1811,9 @@ static int run(int argc, char** argv) {
   }
   if (!nds.bios_native) std::fprintf(stderr, "bios: %s, using the built-in FreeBIOS (direct boot only; timing is not Nintendo's)\n", bios9.empty() ? "no dumps given" : "dumps not found");
   if (nds.firmware_synthetic) std::fprintf(stderr, "firmware: %s, using a generated one ([user] in %s)\n", fw.empty() ? "no dump given" : "dump not found", global_ini.c_str());
+  if (nds.firmware_has_boot_copy())
+    std::fprintf(stderr, "firmware: %s is an old hacked dump; its boot code shares Wi-Fi slot 3, which is kept as the dump has it "
+                         "(a game's WFC settings in slot 3 last until the next reset)\n", fw.c_str());
   if (boot_firmware && !nds.can_boot_firmware()) {
     std::fprintf(stderr, "the DS menu needs real dumps: %s%s%s (--bios9/--bios7/--firmware or [paths] in %s)\n",
                  nds.bios_native ? "" : "bios9 and bios7", (!nds.bios_native && nds.firmware_synthetic) ? " and " : "",
