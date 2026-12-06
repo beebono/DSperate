@@ -746,7 +746,19 @@ static void test_camera_frames() {
   CHECK((f[0] & 0xFF) == 191);                                                                   // nothing to show: the bars
 }
 
+// A command to an empty SD slot ends in a response timeout instead of never
+// ending: the DSi Menu polls for it after waking from sleep.
+static void test_sd_empty_slot_times_out() {
+  NDS nds;
+  nds.io.sd.reset();                      // port 0 selected, no card attached
+  CHECK((nds.io.sd.read(0x01C) & 0x0020) == 0);   // the slot reads empty
+  nds.io.sd.write(0x000, 13);             // CMD13 (SEND_STATUS)
+  CHECK(nds.io.sd.read(0x01E) & 0x0040);  // ERR6: response timeout
+  CHECK((nds.io.sd.read(0x01C) & 1) == 0);
+}
+
 int main() {
+  test_sd_empty_slot_times_out();
   test_camera_frames();
   test_div();
   test_sqrt();

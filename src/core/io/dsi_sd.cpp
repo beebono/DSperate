@@ -526,7 +526,10 @@ void SdHost::write(u32 addr, u16 val) {
     command_ = val;
     const u8 cmd = command_ & 0x3F;
     SdDevice* dev = device();
-    if (!dev) return;
+    // Nothing on the port (an empty SD slot): no response comes, so the
+    // command ends in a response timeout (bit 22). The DSi Menu sends CMD13
+    // to the slot on waking from sleep and polls until the command ends.
+    if (!dev) { set_irq(22); return; }
     // Command type 1 ("ACMD") normally implies its own APP_CMD prefix, but
     // boot2 sends APP_CMD manually and sets the type too, so both types are
     // treated the same and the CSR's APP_CMD bit does the routing.
