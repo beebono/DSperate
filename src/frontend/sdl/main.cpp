@@ -4882,9 +4882,9 @@ sdl_ready:
           if ((console_asleep_at && now - console_asleep_at >= 200) || now - sleep_asked_at >= 3000) {
             std::fprintf(stderr, "sleep: the console is %s; suspending\n", console_asleep_at ? "asleep" : "still awake");
             flush_save();
-            audio.pause(true);
+            audio.close_for_sleep();
             const bool woke = request_suspend();
-            audio.pause(false);
+            audio.open_after_sleep();
             pacer.reset();
             fs_debt_ms = 0;
             const u64 after = SDL_GetTicks64();

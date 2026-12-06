@@ -28,6 +28,11 @@ public:
   // keeping a pause: the handheld's headphone jack moving the sound from one sound card to another. A device that
   // will not open is retried as a lost one is.
   bool reopen(const std::string& alsa_pcm);
+  // The output closed while the handheld sleeps, and opened again on the same device after. A stream left open
+  // through a suspend is unmuted by ASoC's resume before its bit clock runs again, and the RG DS Plus's speaker
+  // amps then fail every start (aw88166: "pll check failed") until the stream is recovered.
+  void close_for_sleep();
+  void open_after_sleep();
 
   // Drains the SPU ring into the queue. With `drop`, whole frames are
   // discarded once the queue is at target depth (fast forward), or once it
@@ -116,7 +121,7 @@ private:
   // The output device went away under us (a Bluetooth or USB sink, HDMI unplugged, the daemon restarted): SDL stops
   // the device and nothing queued is ever played. push() notices, closes it and tries the default device again
   // about once a second until one opens.
-  bool lost_ = false, native_rate_ = true, quiet_open_ = false, paused_ = false;
+  bool lost_ = false, native_rate_ = true, quiet_open_ = false, paused_ = false, slept_ = false;
   u32  lost_retry_ = 0;
   std::vector<s16> mic_;
   u32 frame_bytes_ = 0;

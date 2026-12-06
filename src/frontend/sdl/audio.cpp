@@ -59,6 +59,18 @@ bool Audio::reopen(const std::string& alsa_pcm) {
   return !lost_;
 }
 
+void Audio::close_for_sleep() {
+  slept_ = dev_ != 0;
+  if (dev_) { SDL_CloseAudioDevice(dev_); dev_ = 0; }
+}
+
+void Audio::open_after_sleep() {
+  if (!slept_) return;
+  slept_ = false;
+  const char* pcm = std::getenv("AUDIODEV");   // the headphone jack's choice, as reopen() left it
+  reopen(pcm ? pcm : "");
+}
+
 void Audio::close() {
   if (dev_) { SDL_CloseAudioDevice(dev_); dev_ = 0; }
   if (cap_) { SDL_CloseAudioDevice(cap_); cap_ = 0; }
