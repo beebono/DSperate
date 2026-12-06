@@ -283,6 +283,8 @@ constexpr struct RootItem { const char* label; Menu::Result result; } kRoot[] = 
   {N_("ACHIEVEMENTS"), Menu::Result::None},
   {N_("RESUME"),     Menu::Result::Resume},
   {N_("RESET"),      Menu::Result::Reset},
+  {N_("POWER CYCLE"), Menu::Result::PowerCycle},
+  {N_("SWAP TO DSi"), Menu::Result::Swap},   // or SWAP TO DS: Menu::root_label
   {N_("QUIT"),       Menu::Result::Quit},
 };
 static_assert(static_cast<int>(std::size(kRoot)) == Menu::kRootRows, "kRootRows must match the table");
@@ -358,10 +360,18 @@ bool Menu::root_visible(int item) const {
   if (kRoot[item].result == Result::Save || kRoot[item].result == Result::Load ||
       kRoot[item].result == Result::Reset || item == kSlotRow)
     return have_states();
+  if (kRoot[item].result == Result::PowerCycle) return have_states() && power_cycle_;
+  if (kRoot[item].result == Result::Swap) return have_states() && swap_to_ != 0;
   if (item == kCheatRow) return have_cheats(false);
   if (item == kOptionsRow) return have_options();
   if (item == kCheevosRow) return have_cheevos();
   return true;
+}
+
+std::string Menu::root_label(int item) const {
+  if (!kRoot[item].label) return slot_row_text(0);
+  if (kRoot[item].result == Result::Swap && swap_to_ == 1) return tr("SWAP TO DS");
+  return tr(kRoot[item].label);
 }
 
 int Menu::root_rows() const {
@@ -1672,7 +1682,7 @@ void Menu::draw(const Canvas& d) const {
     for (int i = 0; i < kRootRows; ++i) {
       if (!root_visible(i)) continue;
       // The slot row formats its own text; a one-digit slot is its widest form.
-      const std::string label = kRoot[i].label ? std::string(tr(kRoot[i].label)) : slot_row_text(0);
+      const std::string label = root_label(i);
       w = std::max(w, text_width(mm.s, label.c_str()) + 6 * mm.s + 2 * mm.pad);
     }
     return w;
@@ -1712,7 +1722,7 @@ void Menu::draw(const Canvas& d) const {
     // TRANSLATORS: a state slot's row: {1} is its number, {2} USED, EMPTY or SURE?.
     else if (slots) buf = trf("{1} {2}", {std::to_string(i), tag});
     else if (item == kSlotRow) buf = slot_row_text(slot_);
-    else buf = tr(kRoot[item].label);
+    else buf = root_label(item);
     const char* label = buf.c_str();
     // An empty slot reads dimmer: the menu says what is there before the player commits.
     const bool weak = (slots && (!used_[i] || (i == kAutoSlot && !slot_delete_))) || (!slots && kRoot[item].result == Result::Load && !used_[slot_]);

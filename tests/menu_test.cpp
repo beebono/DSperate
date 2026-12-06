@@ -36,6 +36,26 @@ void test_root_rows() {
   CHECK(m.input(press(B::BTN_A)) == Menu::Result::Reset);         // row 4
   m.input(press(B::BTN_DOWN));
   CHECK(m.input(press(B::BTN_A)) == Menu::Result::Quit);          // row 5
+
+  // POWER CYCLE and SWAP between RESET and QUIT once the frontend offers them; gone in a network session.
+  Menu c;
+  c.set_console_rows(true, 2);
+  c.set_open(true);
+  for (int i = 0; i < 5; ++i) c.input(press(B::BTN_DOWN));
+  CHECK(c.input(press(B::BTN_A)) == Menu::Result::PowerCycle);    // row 5
+  c.input(press(B::BTN_DOWN));
+  CHECK(c.input(press(B::BTN_A)) == Menu::Result::Swap);          // row 6
+  c.input(press(B::BTN_DOWN));
+  CHECK(c.input(press(B::BTN_A)) == Menu::Result::Quit);          // row 7
+  c.set_console_rows(false, 0);
+  c.set_open(true);
+  for (int i = 0; i < 5; ++i) c.input(press(B::BTN_DOWN));
+  CHECK(c.input(press(B::BTN_A)) == Menu::Result::Quit);
+  c.set_console_rows(true, 1);
+  c.set_network_session(true);
+  c.set_open(true);
+  for (int i = 0; i < 9; ++i) c.input(press(B::BTN_DOWN));
+  CHECK(c.input(press(B::BTN_A)) == Menu::Result::Quit);          // no state, reset or console rows
 }
 
 // The slot page's delete mode: Y in, A arms a used slot, A again deletes it.

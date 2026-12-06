@@ -129,9 +129,11 @@ Rect toast_rect(const Canvas& d, const char* header, const char* title, const ch
 class Menu {
 public:
   // What the frontend should do after input(). Save/Load act on slot();
-  // Launch acts on chosen(); Delete acts on doomed_slot(). Reset restarts
+  // Launch acts on chosen(); Delete acts on doomed_slot(). PowerCycle boots
+  // the console's own menu again (DS menu or DSi Menu); Swap boots the other
+  // console's. Reset restarts
   // whatever was booted.
-  enum class Result : u8 { None, Resume, Save, Load, Quit, Launch, Reset, Delete };
+  enum class Result : u8 { None, Resume, Save, Load, Quit, Launch, Reset, Delete, PowerCycle, Swap };
 
   // One game in the picker. `title` is the ROM header's title or the
   // filename; `path` is what gets loaded.
@@ -164,6 +166,9 @@ public:
 
   // Owned by the frontend (built once at boot); the menu only points at it.
   // Null or empty leaves open_games() showing "no games" on the page.
+  // POWER CYCLE where the console's menu can boot; SWAP TO DS / SWAP TO DSi
+  // where the other console's can (swap_to: 0 none, 1 the DS, 2 the DSi).
+  void set_console_rows(bool power_cycle, int swap_to) { power_cycle_ = power_cycle; swap_to_ = swap_to; }
   void set_games(const std::vector<GameEntry>* games) { games_ = games; }
   // Raised as the launcher's own modal page: not reached from the root menu,
   // and B does not back out (nothing behind it -- the loader cart has faded
@@ -202,7 +207,7 @@ public:
 
   // Root page is a table in menu.cpp (kRoot); this is its length. Panel is
   // sized at draw time from the canvas, no fixed ceiling.
-  static constexpr int kRootRows = 9;
+  static constexpr int kRootRows = 11;
   static constexpr int kSlotRows = 5;   // ten slots as two columns of five
   static constexpr int kAutoSlot = 10;  // the auto state, in a row under both columns
 
@@ -274,6 +279,9 @@ private:
   mutable int set_top_[5] = {};  // written by draw; scroll depends on canvas rows fitted
   bool have_options() const { return host_ != nullptr; }
   bool have_states() const { return !net_session_; }
+  bool power_cycle_ = false;
+  int  swap_to_ = 0;
+  std::string root_label(int item) const;   // a table row's text (SWAP names its console)
   // The table a settings page shows, and where its row state lives.
   const Setting* table() const;
   int  table_slot() const;

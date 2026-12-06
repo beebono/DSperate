@@ -1443,11 +1443,31 @@ const char* extra_default(const char* key, bool pad, const ds::sdl::Config& cfg)
 namespace {
 // RESET on a game started from the game list: main() starts the process over.
 bool g_restart = false;
+// POWER CYCLE / SWAP: the command line main() starts over with instead of its own.
+std::vector<std::string> g_restart_args;
+
+// The command line again without the game: the ROM (argument `rom_argi`) and
+// every flag that only means something for it or picks the console, then
+// BootMenu.nds or BootMenuDSi.nds, which boot that console's own menu.
+std::vector<std::string> firmware_command_line(int argc, char** argv, int rom_argi, bool dsi) {
+  static const char* const kDrop[] = {"--dsi-mode", "--ds-mode", "--dsi-menu", "--dsi-enhanced", "--no-dsi-enhanced"};
+  static const char* const kDropWithValue[] = {"--dsi-tmd", "--save", "--load-state", "--gba-rom"};
+  std::vector<std::string> out;
+  for (int i = 0; i < argc; ++i) {
+    if (i == rom_argi) continue;
+    if (i > 0 && std::any_of(std::begin(kDrop), std::end(kDrop), [&](const char* f) { return !std::strcmp(argv[i], f); })) continue;
+    if (i > 0 && i + 1 < argc && std::any_of(std::begin(kDropWithValue), std::end(kDropWithValue), [&](const char* f) { return !std::strcmp(argv[i], f); })) { ++i; continue; }
+    out.emplace_back(argv[i]);
+  }
+  out.emplace_back(dsi ? "BootMenuDSi.nds" : "BootMenu.nds");
+  return out;
+}
 }
 
 static int run(int argc, char** argv) {
   take_quit_signals();
   const char* rom = nullptr;
+  int rom_argi = -1;                  // argv index of the ROM, for POWER CYCLE / SWAP's command line
   const char* config_arg = nullptr;
   long frame_limit = 0;
   const char *record = nullptr, *replay = nullptr, *save_arg = nullptr, *load_state = nullptr;
@@ -1589,7 +1609,7 @@ static int run(int argc, char** argv) {
     else if (flag("--version")) { std::printf("DSperate %s (%s)\n", kDsperateVersion, kDsperateCommit); return 0; }
     else if (flag("--help")) { std::fputs(kUsage, stderr); return 0; }
     else if (argv[i][0] == '-' && argv[i][1] == '-') { std::fprintf(stderr, "unknown option %s\n", argv[i]); std::fputs(kUsage, stderr); return 2; }
-    else rom = argv[i];
+    else { rom = argv[i]; rom_argi = i; }
   }
   // BootMenuDSi.nds is --dsi-mode, the way BootMenu.nds is a firmware boot;
   // neither file has to exist. ROM is dropped, becoming the cartless DSi boot.
@@ -1653,6 +1673,16 @@ static int run(int argc, char** argv) {
   // paths.dsi_nand stands in for --dsi-nand only under --dsi-mode.
   const std::string dsi_nand_cfg = dsi_mode_asked && !dsi_nand ? cfg.str("paths.dsi_nand") : std::string();
   if (!dsi_nand_cfg.empty()) dsi_nand = dsi_nand_cfg.c_str();
+  // Started with nothing named at all: loader.console picks which console's menu boots
+  // (the menu's SWAP row sets it). Back to the DS menu when the DSi's files are not all there.
+  auto file_ok = [](const std::string& p) { return !p.empty() && std::filesystem::exists(p); };
+  const std::string console_nand = dsi_nand ? std::string(dsi_nand) : cfg.str("paths.dsi_nand");
+  const bool dsi_files_ok = file_ok(console_nand) &&
+                            file_ok(bios9i ? std::string(bios9i) : cfg.str("paths.bios9i")) && file_ok(bios7i ? std::string(bios7i) : cfg.str("paths.bios7i"));
+  if (rom_argi < 0 && !dsi_mode && cfg.str("loader.console", "ds") == "dsi") {
+    if (dsi_files_ok) { dsi_mode = true; dsi_mode_by = "loader.console = dsi"; dsi_nand = console_nand.c_str(); }
+    else std::fprintf(stderr, "loader.console = dsi, but the DSi BIOS pair or NAND is missing: booting the DS menu\n");
+  }
   if (!dsi_hide_installed) dsi_hide_installed = cfg.flag("emu.dsi_hide_installed", false);
   const std::string shortcut_nand = dsi_nand ? std::string(dsi_nand) : cfg.str("paths.dsi_nand");
   if (dsi_mode) {
@@ -2942,6 +2972,15 @@ sdl_ready:
   std::vector<ds::sdl::Menu::GameEntry> games =
       boot_firmware && nds.cart ? enumerate_library(cfg) : std::vector<ds::sdl::Menu::GameEntry>{};
   menu.set_games(&games);
+  // POWER CYCLE boots this console's own menu, SWAP the other's, each where its files are all there.
+  // Not for a DSiWare title run without a NAND: there is no DSi Menu to go back to.
+  // The console the session booted as: a game picked from its menu may run on the other machine
+  // (a DS game from the DSi Menu runs as a DS), and POWER CYCLE still means that menu.
+  const bool boot_dsi = nds.dsi;
+  const bool ds_files_ok = !nds.dsi ? nds.can_boot_firmware()
+                                    : file_ok(bios9) && file_ok(bios7) && file_ok(cfg.str("paths.firmware"));
+  menu.set_console_rows(nds.dsi ? (dsi_files_ok && !dsi_hle) : ds_files_ok,
+                        nds.dsi ? (ds_files_ok ? 1 : 0) : (dsi_files_ok ? 2 : 0));
   // Armed until a game is launched: after that the cart in the slot is real.
   bool launcher = boot_firmware && nds.cart != nullptr;
   nds.dsi_loader_watch = launcher && nds.dsi;
@@ -4237,6 +4276,7 @@ sdl_ready:
       menu_ms = now_ms;
       if (host.capturing()) menu_dirty = true;   // shows "PRESS ANY..." until collected
       menu.face_presses(input.take_menu_faces());
+      bool cycle_swap = false;   // SWAP falls through to POWER CYCLE's case
       switch (menu.update(input.take_menu_presses(), input.menu_held(), elapsed)) {
       case Menu::Result::None: break;
       case Menu::Result::Resume:
@@ -4286,6 +4326,24 @@ sdl_ready:
         if (menu.doomed_slot() == Menu::kAutoSlot) { std::string png = path; png.replace(png.size() - 3, 3, "png"); std::remove(png.c_str()); }
         if (menu.doomed_slot() == menu.slot()) g_state_refused.clear();
         refresh_slots();
+        break;
+      }
+      // Same guards as a reset. SWAP keeps the choice for a start with no game named (loader.console).
+      case Menu::Result::Swap: cycle_swap = true; [[fallthrough]];
+      case Menu::Result::PowerCycle: {
+        const bool swap = cycle_swap;
+        const char* what = swap ? "swap" : "power cycle";
+        if (net_live) { std::fprintf(stderr, "%s: not during a network session\n", what); break; }
+        if (save_readonly) { std::fprintf(stderr, "%s: not during a replay\n", what); break; }
+        if (log.writing()) { std::fprintf(stderr, "%s: not while recording\n", what); break; }
+        apply_cheat_changes();
+        const bool to_dsi = swap ? !boot_dsi : boot_dsi;
+        if (swap && !ds::sdl::Config::store(global_ini, "loader.console", to_dsi ? "dsi" : "ds"))
+          std::fprintf(stderr, "swap: cannot write loader.console to %s\n", global_ini.c_str());
+        std::fprintf(stderr, "%s: to the %s\n", what, to_dsi ? "DSi Menu" : "DS menu");
+        g_restart_args = firmware_command_line(argc, argv, rom_argi, to_dsi);
+        g_restart = true;
+        input.request_quit();
         break;
       }
       // Same guards as a load.
@@ -5417,7 +5475,10 @@ int main(int argc, char** argv) {
 #endif
   const int rc = run(argc, argv);
   if (g_restart && rc == 0) {
-    execv("/proc/self/exe", argv);
+    std::vector<char*> args;
+    for (std::string& a : g_restart_args) args.push_back(a.data());
+    args.push_back(nullptr);
+    execv("/proc/self/exe", g_restart_args.empty() ? argv : args.data());
     std::perror("reset: exec");
     return 1;
   }
