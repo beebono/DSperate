@@ -6,6 +6,7 @@
 // interrupts, touchscreen samples over SPI).
 #include "core/nds.h"
 #include "core/input/input_log.h"
+#include "frontend/sdl/host_backlight.h"
 #include "frontend/sdl/host_battery.h"
 #include "frontend/sdl/power_key.h"
 
@@ -758,7 +759,45 @@ static void test_sd_empty_slot_times_out() {
   CHECK((nds.io.sd.read(0x01C) & 1) == 0);
 }
 
+// The console's backlights as the frontend reads them: PM register 0's screen bits,
+// a DS Lite's register 4 levels, a DSi's BPTWL 0x41 kept through a reset.
+static void test_backlight() {
+  auto np = std::make_unique<NDS>();
+  NDS& nds = *np;
+  pmic_write(nds, 0x00, 0x0D);                       // sound on, both backlights
+  auto b = nds.io.backlight();
+  CHECK(b.upper && b.lower);
+  pmic_write(nds, 0x00, 0x05);                       // upper off
+  b = nds.io.backlight();
+  CHECK(!b.upper && b.lower);
+  const int lite[4] = {1, 2, 4, 5};
+  for (u8 v = 0; v < 4; ++v) { pmic_write(nds, 0x04, v); CHECK_EQ(nds.io.backlight().level, lite[v]); }
+
+  auto dp = std::make_unique<NDS>();
+  NDS& d = *dp;
+  d.dsi = true;
+  d.io.bptwl_reset();
+  CHECK_EQ(d.io.backlight().level, 5);               // the reset's 0x41 = 4
+  d.io.set_backlight_level(2);
+  CHECK_EQ(d.io.dsi.bptwl_regs[0x41], 1);
+  d.io.bptwl_reset();
+  CHECK_EQ(d.io.backlight().level, 2);               // kept, as the BPTWL keeps it
+  d.io.set_backlight_level(9);
+  CHECK_EQ(d.io.backlight().level, 5);
+
+  using namespace ds::sdl::host_backlight;
+  CHECK_EQ(raw_for_level(5, 1666), 1666);
+  CHECK(raw_for_level(1, 1666) > 0 && raw_for_level(1, 1666) < raw_for_level(2, 1666));
+  for (int l = 1; l < 5; ++l) CHECK(raw_for_level(l, 1666) < raw_for_level(l + 1, 1666));
+  CHECK_EQ(raw_for_level(0, 1666), raw_for_level(1, 1666));
+  CHECK(raw_for_level(1, 7) >= 1);
+  CHECK_EQ(controller_address("/proc/device-tree/dsi@fe070000/panel@0"), 0xfe070000LL);
+  CHECK(controller_address("/proc/device-tree/dsi@fe060000/panel@0") < controller_address("/proc/device-tree/dsi@fe070000/panel@0"));
+  CHECK_EQ(controller_address("/proc/device-tree/panel/x"), -1LL);
+}
+
 int main() {
+  test_backlight();
   test_sd_empty_slot_times_out();
   test_camera_frames();
   test_div();

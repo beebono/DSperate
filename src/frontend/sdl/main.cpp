@@ -45,6 +45,7 @@
 #include "display.h"
 #include "input.h"
 #include "lid.h"
+#include "host_backlight.h"
 #include "host_battery.h"
 #include "power_key.h"
 #include <fcntl.h>
@@ -2820,6 +2821,52 @@ sdl_ready:
   const bool battery_live = !replay && !record && cfg.flag("emu.host_battery", true) && host_battery.open();
   if (battery_live) VLOG("battery: %s\n", host_battery.name().c_str());
   u32 battery_wait = 0;   // frames to the next read
+  // The panels' backlights follow the console's: its level (emu.brightness, 1-5, the DSi Menu's button and the
+  // settings row moving it together) and each screen's on/off. emu.host_backlight: auto runs them only under
+  // OSperate's supervisor, where nothing else does; elsewhere the system's own brightness is left alone.
+  ds::sdl::HostBacklight host_backlight;
+  const std::string backlight_mode = cfg.str("emu.host_backlight", "auto");
+  const bool backlight_live = !replay && !record && (backlight_mode == "on" || (backlight_mode == "auto" && g_supervised)) &&
+                              host_backlight.open();
+  int bl_level = std::clamp(cfg.num("emu.brightness", 4), 1, 5);
+  // Which backlight lights which screen: KMS numbers the panels as the backlights are ordered (display 0 is DSI-1),
+  // sway the other way (see vs.upper_display). One panel showing both screens is dark only when both are.
+  int bl_index[2] = {0, 0};   // upper, lower
+  if (backlight_live && dual_window && host_backlight.count() >= 2) {
+    const char* vd = SDL_GetCurrentVideoDriver();
+    const bool kms = vd && !std::strcmp(vd, "KMSDRM");
+    const auto index_of = [&](int d) { return kms ? d : host_backlight.count() - 1 - d; };
+    bl_index[0] = index_of(vs.upper_display);
+    bl_index[1] = index_of(vs.lower_display);
+  }
+  if (backlight_live) {
+    host_backlight.restore_level = !g_supervised;   // under ROCKNIX, the system's level comes back on quitting
+    host_backlight.set_level(bl_level);
+    nds.io.set_backlight_level(bl_level);
+  }
+  auto bl_seen = nds.io.backlight();   // only the console's changes count: a reset's registers are not a setting
+  int bl_off_frames[2] = {0, 0};
+  // Once a frame, and behind the paused menu. A screen goes dark once the console has kept it off for half a second
+  // (the DS firmware blinks both at boot); every screen is lit while a menu is up.
+  const auto update_backlight = [&](bool menu_up) {
+    if (!backlight_live) return;
+    const auto g = nds.io.backlight();
+    if (g.level != bl_seen.level) {
+      bl_seen.level = g.level;
+      if (g.level != bl_level) {   // the console changed it: the DSi Menu's brightness button, a DS Lite's firmware
+        bl_level = g.level;
+        host_backlight.set_level(bl_level);
+        cfg.set("emu.brightness", std::to_string(bl_level));
+        if (!ds::sdl::Config::store(global_ini, "emu.brightness", std::to_string(bl_level)))
+          std::fprintf(stderr, "settings: cannot write %s\n", global_ini.c_str());
+      }
+    }
+    const bool lit[2] = {g.upper || menu_up, g.lower || menu_up};
+    for (int i = 0; i < 2; ++i) bl_off_frames[i] = lit[i] ? 0 : std::min(bl_off_frames[i] + 1, 1000);
+    const bool on[2] = {bl_off_frames[0] < 30, bl_off_frames[1] < 30};
+    if (bl_index[0] == bl_index[1]) host_backlight.set_power(bl_index[0], on[0] || on[1]);
+    else for (int i = 0; i < 2; ++i) host_backlight.set_power(bl_index[i], on[i]);
+  };
   // Under the supervisor, the lid and the power key put the handheld to sleep, once the console has gone to sleep
   // itself (its lid sound played). OSperate/docs/contract.md, the control socket.
   const bool sleep_ctl = g_supervised && g_control >= 0 && !replay && !record;
@@ -3203,6 +3250,7 @@ sdl_ready:
     bool per_game = false;
     // Pointer, not a copy: transports come up after this host is built.
     const bool* net_live = nullptr;
+    bool backlight_live = false;
     const Disp* display2 = nullptr;   // the second window's display under dual_window
 
     Host(ds::sdl::Config& c, NDS& n, Disp& d, VideoSetup& v, const std::string& gi, const std::string& pi, ds::sdl::Input& in)
@@ -3259,7 +3307,7 @@ sdl_ready:
       // The slot-2 prompt's answer is kept per game whatever SAVE PER GAME says;
       // the menu language is global whatever it says (it is set before a game's file is read).
       const bool game_only = std::strcmp(key, "slot2.ask") == 0;
-      const bool global_only = std::strcmp(key, "ui.language") == 0;
+      const bool global_only = std::strcmp(key, "ui.language") == 0 || std::strcmp(key, "emu.brightness") == 0;   // the console's, not a game's
       const std::string& path = (per_game || game_only) && !global_only && !game_ini.empty() ? game_ini : global_ini;
       if (!ds::sdl::Config::store(path, key, value))
         std::fprintf(stderr, "settings: cannot write %s\n", path.c_str());
@@ -3567,6 +3615,8 @@ sdl_ready:
         const auto have = [&](const char* k) { const std::string p = cfg.str(k); return !p.empty() && std::filesystem::exists(p); };
         return (have("paths.bios9i") && have("paths.bios7i")) || have("paths.dsi_firmware") ? "" : tr("NO DSI BIOS OR FIRMWARE");
       }
+      case ds::sdl::Dep::HostBacklight:
+        return backlight_live ? "" : tr("ONLY WHEN DSPERATE RUNS THE BACKLIGHTS");
       case ds::sdl::Dep::SolarSensor:
         return nds.gba_cart() && nds.gba_cart()->solar_sensor() ? "" : tr("NO BOKTAI CARTRIDGE IN SLOT 2");
       case ds::sdl::Dep::Gpu3dScale: {
@@ -3593,6 +3643,7 @@ sdl_ready:
   host.reconfigure_input = [&] { input.configure(cfg); };
   host.fw_override = fw_override;
   host.net_live = &net_live;
+  host.backlight_live = backlight_live;
   host.display2 = dual_window ? &display2 : nullptr;
   host.reopen = [&] { reopen_display(); };
   // Whole layout re-read from the config in one go. Mode is the LAYOUT
@@ -3640,6 +3691,15 @@ sdl_ready:
       return;
     }
     if (is("emu.dsi_camera_image")) { apply_camera_image(nds, cfg); return; }
+    if (is("emu.brightness")) {
+      bl_level = std::clamp(std::atoi(v.c_str()), 1, 5);
+      if (backlight_live) {
+        host_backlight.set_level(bl_level);
+        nds.io.set_backlight_level(bl_level);   // the DSi's own level: its menu shows the same
+        bl_seen.level = nds.io.backlight().level;
+      }
+      return;
+    }
     if (is("slot2.solar")) { if (ds::slot2::GameCart* g = nds.gba_cart()) g->set_light_level(std::atoi(v.c_str())); return; }
     if (is("emu.frameskip")) { if (!net_live) fs_limit = std::atoi(v.c_str()); return; }
     if (is("emu.frameskip_mode")) { fs_adaptive = v != "fixed"; return; }
@@ -4602,6 +4662,7 @@ sdl_ready:
     if (paused) {
       // Nothing runs behind the menu, so composite only on a change.
       pump_menu();
+      update_backlight(menu.open());
       if (menu.open() && (menu_dirty || menu.dirty())) {
         menu_dirty = false;
         menu.clear_dirty();
@@ -4766,6 +4827,7 @@ sdl_ready:
           nds.io.set_host_battery(pct, chg);   // every time: a loaded state brought its own registers
         }
       }
+      update_backlight(menu_over_live);
       in.lid = input.lid();
       if (input.fake_mic()) input.fake_mic_frame(mic);
       else {
@@ -5598,6 +5660,7 @@ sdl_ready:
   log.close();
   ds::prof::report();
   lid.close();
+  host_backlight.close();
   mic_alsa.close();
   input.close();
   audio.close();

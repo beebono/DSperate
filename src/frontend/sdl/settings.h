@@ -49,6 +49,7 @@ enum class Dep : u8 {
   RumblePak,          // the Rumble Pak is in slot 2 this session
   SolarSensor,        // a Boktai cartridge is in slot 2
   DsiFirmware,        // DSi BIOS or firmware dumps are configured: the row is about the DSi
+  HostBacklight,      // DSperate runs the panels' backlights (emu.host_backlight)
   Gpu3dScale,         // GPU 3D is on, on the Vulkan raster, and the windows can merge its image (the Vulkan present, no chunky cells)
 };
 

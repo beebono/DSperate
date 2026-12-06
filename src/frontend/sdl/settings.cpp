@@ -265,6 +265,8 @@ const Setting kUserSettings[] = {
          N_("NOT CHECKED AGAINST THE MONTH, AS THE CONSOLE DOES NOT EITHER")),
   pick("user.language", N_("LANGUAGE"), kLanguage, 6, "1", FlagRestart, Dep::None,
        N_("THE LANGUAGE MULTI-LANGUAGE GAMES START IN")),
+  number("emu.brightness", N_("BRIGHTNESS"), 1, 5, 1, "4", FlagLive, Dep::HostBacklight,
+         N_("THE SCREENS' BACKLIGHT, AS THE DSI'S FIVE LEVELS. THE DSI MENU'S OWN BUTTON MOVES IT TOO")),
   boolean("emu.dsi_user_sync", N_("SYNC DSI SETTINGS"), "true", FlagRestart, Dep::DsiFirmware,
           N_("ONE OWNER FOR THE DS AND THE DSI MENU. OFF KEEPS THE DSI'S SETTINGS APART")),
   pick("emu.dsi_camera_image", N_("DSI CAMERA PICTURE"), kCameraImages.data(), kMaxCameraImages, "", FlagLive | FlagVerbatim, Dep::DsiFirmware,

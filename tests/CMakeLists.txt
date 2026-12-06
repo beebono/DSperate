@@ -31,7 +31,7 @@ add_executable(test_select select_test.cpp)
 target_link_libraries(test_select PRIVATE dsperate_frontend_video)
 add_test(NAME select COMMAND test_select)
 
-add_executable(test_io io_test.cpp ../src/frontend/sdl/host_battery.cpp ../src/frontend/sdl/power_key.cpp)
+add_executable(test_io io_test.cpp ../src/frontend/sdl/host_battery.cpp ../src/frontend/sdl/power_key.cpp ../src/frontend/sdl/host_backlight.cpp)
 target_link_libraries(test_io PRIVATE dsperate_core)
 add_test(NAME io COMMAND test_io)
 

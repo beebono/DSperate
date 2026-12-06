@@ -209,6 +209,17 @@ public:
   void apply_host_battery(bool live);
   int  host_battery_ = -1;
   bool host_charging_ = true;
+  // The screens' backlights as the console has them: each screen's on/off
+  // (the power chip's register 0, bit 3 upper and bit 2 lower) and the level
+  // as one of five, 1-5. A DSi's is BPTWL register 0x41 (0-4) plus one; a DS
+  // Lite's is the power chip's register 4 (0-3) spread over 1, 2, 4, 5. An
+  // original DS has no levels and never writes register 4.
+  struct Backlight { bool upper = true, lower = true; int level = 5; };
+  Backlight backlight() const;
+  // The DSi's level (1-5), from the frontend: register 0x41 now and after a
+  // reset, as the BPTWL keeps it through power-off. Not in a state.
+  void set_backlight_level(int level);
+  u8   dsi_backlight_ = 0x04;
   void bptwl_irq(u8 flags);
   bool bptwl_power_down_ = false, bptwl_power_shut_ = false;   // this press: held, and its shutdown flag raised
   u64  bptwl_power_since_ = 0;

@@ -478,6 +478,13 @@ R"(# DSperate settings. Command-line flags override this file. Two files next
                                 # battery icon and its charging plug, a DSi game's low-battery
                                 # warning, a DS game's low-battery flag. false, on a host without a
                                 # battery, and during a recording or replay: full, on the charger
+# host_backlight = auto         # the panels' backlights follow the console's: its brightness
+                                # level, and each screen it switches off (a game's dark screen,
+                                # sleep). auto: only under OSperate's supervisor, where nothing else
+                                # runs them | on | off (the system's brightness left alone)
+# brightness = 4                # the backlight level, 1-5 (the DSi's five), with host_backlight
+                                # running them. The DSi Menu's brightness button sets it too, and
+                                # it sets the DSi's own level
 # dsi_nand_shortcuts = false    # a <title>.dspr.nds file in paths.dsi_games (else paths.games) for
                                 # each DSiWare title on paths.dsi_nand, named in plain ASCII (a FAT
                                 # card may take nothing else): opening one starts the title straight from the NAND

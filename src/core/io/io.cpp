@@ -1505,11 +1505,28 @@ void Io::bptwl_reset() {
   r[0x20] = 0x8F; r[0x21] = 0x07; // battery: charging, full
   r[0x30] = 0x13; r[0x31] = 0x00; // camera power
   r[0x40] = 0x1F;                 // volume
-  r[0x41] = 0x04;                 // backlight
+  r[0x41] = dsi_backlight_;       // backlight: the level the console last had
   r[0x60] = 0x00; r[0x61] = 0x01; r[0x62] = 0x50; r[0x63] = 0x00;
   for (u32 i = 0x70; i <= 0x77; ++i) r[i] = 0x00;   // 0x70 = boot flag
   r[0x80] = 0x10; r[0x81] = 0x64;
   apply_host_battery(false);
+}
+
+Io::Backlight Io::backlight() const {
+  Backlight b;
+  b.upper = spi_pm.regs[0] & 0x08;
+  b.lower = spi_pm.regs[0] & 0x04;
+  if (nds_.dsi) b.level = (dsi.bptwl_regs[0x41] > 4 ? 4 : dsi.bptwl_regs[0x41]) + 1;
+  else {
+    static constexpr int kLite[4] = {1, 2, 4, 5};
+    b.level = kLite[spi_pm.regs[4] & 3];
+  }
+  return b;
+}
+
+void Io::set_backlight_level(int level) {
+  dsi_backlight_ = static_cast<u8>((level < 1 ? 1 : level > 5 ? 5 : level) - 1);
+  dsi.bptwl_regs[0x41] = dsi_backlight_;
 }
 
 void Io::set_host_battery(int percent, bool charging) {
@@ -1595,7 +1612,7 @@ void Io::bptwl_write(u8 value, bool last) {
     return;
   }
   if (p == 0x40) value &= 0x1F;
-  if (p == 0x41 && value > 4) value = 4;
+  if (p == 0x41) { if (value > 4) value = 4; dsi_backlight_ = value; }   // kept through a reset, as the BPTWL does
   if (p == 0x11 || p == 0x12 || p == 0x21 || p == 0x30 || p == 0x31 || p == 0x40 || p == 0x41 || p == 0x60 || p == 0x63 ||
       (p >= 0x70 && p <= 0x77) || p == 0x80 || p == 0x81)
     dsi.bptwl_regs[p] = value;
