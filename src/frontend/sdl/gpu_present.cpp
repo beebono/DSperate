@@ -57,7 +57,11 @@ static bool spv_override(const char* file, VkShaderModuleCreateInfo& si) {
   si.codeSize = v->size() * 4; si.pCode = v->data();
   return true;
 }
+} // namespace
+// Outside the unnamed namespace: inside it GCC 15 gives the names internal linkage, and the link misses the
+// assembler's symbols.
 extern "C" const unsigned char ds_present_vert_data[], ds_present_vert_end[], ds_present_frag_data[], ds_present_frag_end[], ds_present_merge_data[], ds_present_merge_end[];
+namespace {
 
 constexpr u32 kFrameWords = 256 * 192;     // one screen
 // A slot's planes: both screens, two unused (2, 3), then
