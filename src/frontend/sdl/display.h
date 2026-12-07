@@ -48,6 +48,8 @@ public:
   ~Display() { sync(); }
   bool open(const char* title, int scale, bool fullscreen, bool linear, bool vsync, const Layout& layout, int only_screen = -1, int display_index = 0);
   void close();
+  bool is_open() const { return win_ != nullptr; }
+  void wait_idle() const { sync(); }   // its presents finished (before what they read goes)
 
   // `merge`: the 3D merge for fb (video/presenter.h), or null; only for a
   // window merge3d_ok() said yes to before the frame was drawn.

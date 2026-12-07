@@ -1358,7 +1358,7 @@ bool sync_dual_modes(ds::sdl::Display& a, ds::sdl::Display& b) {
 
 // Split from parse_video so a settings change can close the windows and
 // come back through here with new values.
-bool open_displays(const VideoSetup& vs, ds::sdl::Display& display, ds::sdl::Display& display2) {
+bool open_displays(const VideoSetup& vs, ds::sdl::Display& display, ds::sdl::Display& display2, bool keep = false) {
   display.set_gpu_present(vs.gpu_present); display2.set_gpu_present(vs.gpu_present);
   if (vs.dual_window) {
     display.set_sinks(ds::frontend::Sink::Count, vs.want_sink); display2.set_sinks(ds::frontend::Sink::Count, vs.want_sink);
@@ -1366,8 +1366,9 @@ bool open_displays(const VideoSetup& vs, ds::sdl::Display& display, ds::sdl::Dis
     display.set_grid_strength(vs.linear ? 0.0 : vs.grid_s); display2.set_grid_strength(vs.linear ? 0.0 : vs.grid_s);
     display.set_seam_blend(vs.seam_blend); display2.set_seam_blend(vs.seam_blend);
     display.set_integer_scale(vs.int_scale); display2.set_integer_scale(vs.int_scale);
-    if (!display.open("DSperate", vs.scale, vs.fullscreen, vs.linear, vs.vsync, vs.layout, 0, vs.upper_display) ||
-        !display2.open("DSperate (Bottom)", vs.scale, vs.fullscreen, vs.linear, vs.vsync, vs.layout, 1, vs.lower_display)) return false;
+    if (keep) { display.set_layout(vs.layout); display2.set_layout(vs.layout); }
+    else if (!display.open("DSperate", vs.scale, vs.fullscreen, vs.linear, vs.vsync, vs.layout, 0, vs.upper_display) ||
+             !display2.open("DSperate (Bottom)", vs.scale, vs.fullscreen, vs.linear, vs.vsync, vs.layout, 1, vs.lower_display)) return false;
     if (!sync_dual_modes(display, display2)) { std::fprintf(stderr, "dual-window: mixed display modes\n"); return false; }
     // MAIN SCREEN picks the DS screen on the upper panel.
     display.set_only_screen(vs.layout.primary);
@@ -1381,6 +1382,7 @@ bool open_displays(const VideoSetup& vs, ds::sdl::Display& display, ds::sdl::Dis
   display.set_seam_blend(vs.seam_blend);
   display.set_small_screen_fx(vs.small_screen_fx);
   if (!vs.linear) display.set_disp_grid(static_cast<u8>(((256 - vs.grid) * 255) / 256));
+  if (keep) { display.set_layout(vs.layout); return true; }
   return display.open("DSperate", vs.scale, vs.fullscreen, vs.linear, vs.vsync, vs.layout);
 }
 
@@ -1479,6 +1481,36 @@ bool g_supervised = false;
 int  g_exit_code = 0;   // what main() returns to the supervisor when nothing restarts here
 constexpr int kExitPowerOff = 70, kExitRelaunch = 72;
 int  g_control = -1;    // OSPERATE_CONTROL: DSperate's end of the supervisor's control socket
+
+// An in-process restart (POWER CYCLE, SWAP, a game from the list): main() runs run() again with the new command
+// line, and SDL and the windows stay open across it, so the panels hold the last picture while the next machine
+// starts instead of the process going and the screens with it. DS_RESTART=exec restarts the old way (exec, or
+// exit 72 under the supervisor).
+struct KeptVideo {
+  bool sdl = false;
+  std::unique_ptr<ds::sdl::Display> d1, d2;
+  VideoSetup vs;
+};
+KeptVideo g_kept;
+unsigned g_run_gen = 0;
+// Set for the run() after an in-process restart: the windows keep the last machine's picture, and the backlights stay
+// lit, until the new one draws something other than black (a console starts with its screens off and dark).
+bool g_hold_picture = false;   // run() calls so far: per-run state kept in statics starts over when it changes
+bool in_process_restart() { static const bool exec = [] { const char* e = std::getenv("DS_RESTART"); return e && !std::strcmp(e, "exec"); }(); return !exec; }
+// The windows can be kept when nothing open() takes has changed; the rest open_displays() sets again.
+bool same_windows(const VideoSetup& a, const VideoSetup& b) {
+  return a.scale == b.scale && a.fullscreen == b.fullscreen && a.linear == b.linear && a.vsync == b.vsync &&
+         a.dual_window == b.dual_window && a.gpu_present == b.gpu_present && a.panel_sink == b.panel_sink &&
+         a.want_sink == b.want_sink && a.upper_display == b.upper_display && a.lower_display == b.lower_display;
+}
+// keep: an in-process restart follows, so the windows stay (their presents finished: the frames they show belong to
+// the machine about to go). Otherwise everything closes, SDL too.
+void release_video(bool keep) {
+  if (keep && g_kept.d1) { g_kept.d1->wait_idle(); g_kept.d2->wait_idle(); return; }
+  if (g_kept.d1) { g_kept.d1->close(); g_kept.d2->close(); }
+  if (g_kept.sdl) SDL_Quit();
+  g_kept = KeptVideo{};
+}
 
 // Start-up timeline, in seconds since the kernel started (CLOCK_BOOTTIME, so it lines up with a boot
 // log): logged once, at the first frame shown. 0 = not reached.
@@ -1716,6 +1748,7 @@ std::vector<std::string> firmware_command_line(int argc, char** argv, int rom_ar
 
 static int run(int argc, char** argv) {
   if (g_startup.start == 0) g_startup.start = boot_seconds();
+  ++g_run_gen;
   take_quit_signals();
   const char* rom = nullptr;
   int rom_argi = -1;                  // argv index of the ROM, for POWER CYCLE / SWAP's command line
@@ -2045,6 +2078,16 @@ static int run(int argc, char** argv) {
   }
 
   NDS nds;
+#if DSPERATE_JIT
+  // The recompiler's runtime outlives the machine (one per process): let go of this one's CPUs before it goes, for the
+  // next run() of an in-process restart to attach its own.
+  struct JitDetach { NDS& n; ~JitDetach() { ds::jit::detach(n); } } jit_detach{nds};
+#endif
+  // After an in-process restart: no present, and the backlights as they are, until the first frame that is not all
+  // black (the DS shows black for its first ~63 frames, the DSi ~25), a menu opens, or kHoldMax frames.
+  bool hold_picture = g_hold_picture;
+  g_hold_picture = false;
+  constexpr u64 kHoldMax = 180;
   if (cfg.has("emu.idle_skip") && !std::getenv("DS_IDLE_SKIP")) nds.sched.set_idle_skip(cfg.str("emu.idle_skip").c_str());   // DS_IDLE_SKIP wins
   ds::bios::UserSettings user;
   user.nickname = cfg.str("user.nickname", user.nickname);
@@ -2334,6 +2377,7 @@ static int run(int argc, char** argv) {
   // and the menu's pips assume it. SDL2 otherwise uses labels on Nintendo pads.
   SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
 #endif
+  if (g_kept.sdl) goto sdl_ready;   // an in-process restart: SDL is up, and the windows with it
   wait_display_gate();
   if (g_startup.gate == 0) g_startup.gate = boot_seconds();
   if (SDL_Init(init) != 0) {
@@ -2346,12 +2390,14 @@ static int run(int argc, char** argv) {
     audio_on = mic_on = false;   // no audio subsystem: run silent
   }
 sdl_ready:
-
-  ds::sdl::Display display;
-  ds::sdl::Display display2;   // dual-window: the lower panel's window
+  g_kept.sdl = true;
+  if ((init & SDL_INIT_AUDIO) && !SDL_WasInit(SDL_INIT_AUDIO) && SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) audio_on = mic_on = false;
+  if (!g_kept.d1) { g_kept.d1 = std::make_unique<ds::sdl::Display>(); g_kept.d2 = std::make_unique<ds::sdl::Display>(); }
+  ds::sdl::Display& display = *g_kept.d1;
+  ds::sdl::Display& display2 = *g_kept.d2;   // dual-window: the lower panel's window
   std::vector<ds::sdl::Input::TouchRoute> touch_routes;   // DS_DUAL_SCREENS
   if (dual_window) {
-    if (SDL_GetNumVideoDisplays() < 2) { std::fprintf(stderr, "--dual-window needs two video displays\n"); SDL_Quit(); return 1; }
+    if (SDL_GetNumVideoDisplays() < 2) { std::fprintf(stderr, "--dual-window needs two video displays\n"); release_video(false); return 1; }
     // Under KMSDRM display 0 is DSI-1, the lower panel; sway orders the other way.
     const char* vd = SDL_GetCurrentVideoDriver();
     const bool kms = vd && !std::strcmp(vd, "KMSDRM");
@@ -2360,11 +2406,11 @@ sdl_ready:
     if (const char* map = std::getenv("DS_DUAL_SCREENS"); map && *map) {
       std::string err;
       if (!ds::sdl::Input::parse_dual_screens(map, vs.upper_display, vs.lower_display, touch_routes, err)) {
-        std::fprintf(stderr, "DS_DUAL_SCREENS: %s\n", err.c_str()); SDL_Quit(); return 1;
+        std::fprintf(stderr, "DS_DUAL_SCREENS: %s\n", err.c_str()); release_video(false); return 1;
       }
       const int nd = SDL_GetNumVideoDisplays();
       if (vs.upper_display >= nd || vs.lower_display >= nd || vs.upper_display == vs.lower_display) {
-        std::fprintf(stderr, "DS_DUAL_SCREENS: displays %d/%d, %d available\n", vs.upper_display, vs.lower_display, nd); SDL_Quit(); return 1;
+        std::fprintf(stderr, "DS_DUAL_SCREENS: displays %d/%d, %d available\n", vs.upper_display, vs.lower_display, nd); release_video(false); return 1;
       }
     }
   }
@@ -2390,7 +2436,11 @@ sdl_ready:
     }
   }
   if (g_startup.sdl == 0) g_startup.sdl = boot_seconds();
-  if (!open_displays(vs, display, display2)) { SDL_Quit(); return 1; }
+  // Kept from the run before (an in-process restart) when nothing the windows were opened with has changed.
+  const bool windows_kept = display.is_open() && same_windows(g_kept.vs, vs);
+  if (display.is_open() && !windows_kept) { display.close(); display2.close(); }
+  g_kept.vs = vs;
+  if (!open_displays(vs, display, display2, windows_kept)) { release_video(false); return 1; }
   if (g_startup.displays == 0) g_startup.displays = boot_seconds();
   std::string gpu3d_refused;   // set where video.gpu3d is on and no raster starts: told on screen once the frame loop runs
   ds::u32 gpu3d_scale2_asked = 2;   // the scale last given to the raster, half units (it takes it at its next frame: Renderer3D::gpu_scale2() is the one in use)
@@ -2400,7 +2450,7 @@ sdl_ready:
     static const std::vector<u32> blank(ds::SCREEN_W * ds::SCREEN_H, 0xFF000000u);
     const u32* const bfb[2] = {blank.data(), blank.data()};
     const Uint32 until = SDL_GetTicks() + 1000;
-    for (;;) {
+    for (; !windows_kept;) {   // kept windows have settled, and show the last picture until the next one
       bool done = display.settle_step(bfb);
       if (dual_window) { done = display2.settle_step(bfb) && done; sync_dual_modes(display, display2); }
       if (done || SDL_TICKS_PASSED(SDL_GetTicks(), until)) break;
@@ -2506,9 +2556,7 @@ sdl_ready:
   auto quit_early = [&](int code) {
     input.close();
     audio.close();
-    display.close();
-    display2.close();
-    SDL_Quit();
+    release_video(false);
     return code;
   };
   // One frame of `paint` over the game's screens, dimmed (black before a
@@ -3156,7 +3204,7 @@ sdl_ready:
           std::fprintf(stderr, "settings: cannot write %s\n", global_ini.c_str());
       }
     }
-    const bool lit[2] = {g.upper || menu_up, g.lower || menu_up};
+    const bool lit[2] = {g.upper || menu_up || hold_picture, g.lower || menu_up || hold_picture};
     for (int i = 0; i < 2; ++i) bl_off_frames[i] = lit[i] ? 0 : std::min(bl_off_frames[i] + 1, 1000);
     const bool on[2] = {bl_off_frames[0] < 30, bl_off_frames[1] < 30};
     if (bl_index[0] == bl_index[1]) host_backlight.set_power(bl_index[0], on[0] || on[1]);
@@ -5346,8 +5394,8 @@ sdl_ready:
     // modulus of the frame number, which a skip pattern could phase-lock
     // against and never land on.
     const bool ff_due = !fast || ff_skip <= 0 || ff_since >= ff_skip;
-    const bool present = pause_pending || shot_pending ? !skipped
-                                       : (!skipped && !fs_partial && ff_due);
+    const bool present = !hold_picture && (pause_pending || shot_pending ? !skipped
+                                                          : (!skipped && !fs_partial && ff_due));
     ff_since = present ? 0 : ff_since + 1;
     // Translucent PiP inset comes up to opaque while touched, holds
     // pip_touch_hold frames, then fades back. Only when the inset IS the bottom screen.
@@ -5484,6 +5532,17 @@ sdl_ready:
           }
         } else if (changed > kBootQuietPixels || !boot_ff_drawn) boot_ff_drawn = nds.frame_count;
         else if (nds.frame_count - boot_ff_drawn >= kBootStill) end_boot_ff("a quiet picture");
+      }
+    }
+    if (hold_picture && (!skipped || menu_over_live)) {
+      bool shows = menu_over_live || nds.frame_count >= kHoldMax;
+      for (int sc = 0; sc < 2 && !shows; ++sc) {
+        const u32* p = nds.gpu.framebuffer(sc);
+        for (int i = 0; i < 256 * 192; ++i) if (p[i] & 0xFFFFFFu) { shows = true; break; }
+      }
+      if (shows) {
+        hold_picture = false;
+        std::fprintf(stderr, "restart: the last picture held for %llu frames\n", static_cast<unsigned long long>(nds.frame_count));
       }
     }
     toast_step();
@@ -5683,6 +5742,8 @@ sdl_ready:
         // The frame goes to the present thread from the core's own buffers (Gpu::hand_frame), once per frame.
         static const bool hand_on = !(std::getenv("DS_HAND_FRAME") && std::getenv("DS_HAND_FRAME")[0] == '0');
         static ds::u64 handed_frame = ~ds::u64{0};
+        static unsigned handed_gen = 0;   // a new machine's frames count from the start again
+        if (handed_gen != g_run_gen) { handed_gen = g_run_gen; handed_frame = ~ds::u64{0}; }
         const bool will_async = hand_on && !std::getenv("DS_PRESENT_SYNC") && display.async_present() && (!dual_window || display2.async_present());
         if (will_async && handed_frame != nds.frame_count) { nds.gpu.hand_frame(); handed_frame = nds.frame_count; }
         const ds::u32* const core_fb[2] = {nds.gpu.framebuffer(0), nds.gpu.framebuffer(1)};
@@ -6107,9 +6168,7 @@ sdl_ready:
   mic_alsa.close();
   input.close();
   audio.close();
-  display.close();
-  display2.close();
-  SDL_Quit();
+  release_video(g_restart && in_process_restart());
   return 0;
 }
 
@@ -6130,7 +6189,23 @@ int main(int argc, char** argv) {
     g_control = std::atoi(c);
     fcntl(g_control, F_SETFD, FD_CLOEXEC);   // not into a restart's process, nor the shaders' helpers
   }
-  const int rc = run(argc, argv);
+  int rc = run(argc, argv);
+  // An in-process restart: run() again with the new command line, SDL and the windows kept (g_kept). The strings
+  // outlive the run(), which keeps pointers into its argv.
+  std::vector<std::string> restart_args;
+  std::vector<char*> restart_argv;
+  while (rc == 0 && g_restart && in_process_restart()) {
+    restart_args = g_restart_args.empty() ? std::vector<std::string>(argv, argv + argc) : g_restart_args;
+    g_restart = false;
+    g_restart_args.clear();
+    g_exit_code = 0;
+    restart_argv.clear();
+    for (std::string& s : restart_args) restart_argv.push_back(s.data());
+    restart_argv.push_back(nullptr);
+    std::fprintf(stderr, "restart: in this process, the windows kept\n");
+    g_hold_picture = true;
+    rc = run(static_cast<int>(restart_args.size()), restart_argv.data());
+  }
   if (g_supervised && rc == 0) {
     if (g_restart) {
       std::vector<std::string> args = g_restart_args;
