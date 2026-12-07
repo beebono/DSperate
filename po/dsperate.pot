@@ -78,7 +78,7 @@ msgstr ""
 msgid "FULLSCREEN"
 msgstr ""
 
-#: src/frontend/sdl/input.cpp:116 src/frontend/sdl/main.cpp:5654
+#: src/frontend/sdl/input.cpp:116 src/frontend/sdl/main.cpp:5683
 msgid "SCREENSHOT"
 msgstr ""
 
@@ -94,8 +94,8 @@ msgstr ""
 msgid "FPS"
 msgstr ""
 
-#: src/frontend/sdl/input.cpp:881 src/frontend/sdl/main.cpp:1400 src/frontend/sdl/main.cpp:3605
-#: src/frontend/sdl/main.cpp:3606 src/frontend/sdl/main.cpp:3642
+#: src/frontend/sdl/input.cpp:881 src/frontend/sdl/main.cpp:1417 src/frontend/sdl/main.cpp:3633
+#: src/frontend/sdl/main.cpp:3634 src/frontend/sdl/main.cpp:3670
 msgid "NONE"
 msgstr ""
 
@@ -131,627 +131,627 @@ msgstr ""
 msgid "REJECTED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1372
+#: src/frontend/sdl/main.cpp:1389
 msgid "MODIFIER"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1373
+#: src/frontend/sdl/main.cpp:1390
 msgid "STYLUS TAP"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1374
+#: src/frontend/sdl/main.cpp:1391
 msgid "STYLUS TAP (2)"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1375
+#: src/frontend/sdl/main.cpp:1392
 msgid "STYLUS STICK"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1376
+#: src/frontend/sdl/main.cpp:1393
 msgid "STYLUS HOLD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1377
+#: src/frontend/sdl/main.cpp:1394
 msgid "STICK DPAD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1378
+#: src/frontend/sdl/main.cpp:1395
 msgid "STICK ABXY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1380
+#: src/frontend/sdl/main.cpp:1397
 msgid "GRIP GREEN"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1381
+#: src/frontend/sdl/main.cpp:1398
 msgid "GRIP RED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1382
+#: src/frontend/sdl/main.cpp:1399
 msgid "GRIP YELLOW"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1383
+#: src/frontend/sdl/main.cpp:1400
 msgid "GRIP BLUE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1384
+#: src/frontend/sdl/main.cpp:1401
 msgid "GRIP STRUM"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1385
+#: src/frontend/sdl/main.cpp:1402
 msgid "GRIP STRUM (2)"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1388
+#: src/frontend/sdl/main.cpp:1405
 msgid "L STICK RIGHT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1389
+#: src/frontend/sdl/main.cpp:1406
 msgid "L STICK DOWN"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1390
+#: src/frontend/sdl/main.cpp:1407
 msgid "R STICK RIGHT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1391
+#: src/frontend/sdl/main.cpp:1408
 msgid "R STICK DOWN"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1392
+#: src/frontend/sdl/main.cpp:1409
 msgid "L2 AXIS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1393
+#: src/frontend/sdl/main.cpp:1410
 msgid "R2 AXIS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1403
+#: src/frontend/sdl/main.cpp:1420
 msgid "L STICK X"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1403
+#: src/frontend/sdl/main.cpp:1420
 msgid "L STICK Y"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1403
+#: src/frontend/sdl/main.cpp:1420
 msgid "R STICK X"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1403
+#: src/frontend/sdl/main.cpp:1420
 msgid "R STICK Y"
 msgstr ""
 
 #. an inverted axis: {1} is the stick axis, e.g. L STICK X.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1407
+#: src/frontend/sdl/main.cpp:1424
 msgid "{1} INV"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1555
+#: src/frontend/sdl/main.cpp:1572
 msgid "CONNECTED TO {1}  {2}"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1556
+#: src/frontend/sdl/main.cpp:1573
 msgid "NOT CONNECTED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1557
+#: src/frontend/sdl/main.cpp:1574
 msgid "LOOKING FOR NETWORKS..."
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1558
+#: src/frontend/sdl/main.cpp:1575
 msgid "JOINING {1}..."
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1559
+#: src/frontend/sdl/main.cpp:1576
 msgid "{1} DID NOT ACCEPT THE PASSPHRASE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1560
+#: src/frontend/sdl/main.cpp:1577
 msgid "A PASSPHRASE IS 8 TO 63 CHARACTERS"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1561
+#: src/frontend/sdl/main.cpp:1578
 msgid "NO ANSWER FROM {1}"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1562
+#: src/frontend/sdl/main.cpp:1579
 msgid "JOINED {1}, BUT IT GAVE NO ADDRESS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1563
+#: src/frontend/sdl/main.cpp:1580
 msgid "THE WI-FI RADIO DID NOT START"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1564
+#: src/frontend/sdl/main.cpp:1581
 msgid "WI-FI IS NOT AVAILABLE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2526
+#: src/frontend/sdl/main.cpp:2543
 msgid "COMPILING SHADERS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2527
+#: src/frontend/sdl/main.cpp:2544
 msgid "FIRST TIME ONLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2600
+#: src/frontend/sdl/main.cpp:2617
 msgid "STOPPING"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2601
+#: src/frontend/sdl/main.cpp:2618
 msgid "WAITING ON THE CARD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2602
+#: src/frontend/sdl/main.cpp:2619
 msgid "UNPACKING"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2603
+#: src/frontend/sdl/main.cpp:2620
 msgid "FIRST LAUNCH ONLY    B CANCELS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2629
+#: src/frontend/sdl/main.cpp:2646
 msgid "ANY BUTTON RETURNS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2637
+#: src/frontend/sdl/main.cpp:2654
 msgid "FILE CANNOT BE READ"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2638
+#: src/frontend/sdl/main.cpp:2655
 msgid "THE ZIP IS DAMAGED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2639
+#: src/frontend/sdl/main.cpp:2656
 msgid "NO GAME IN THE ZIP"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2641
+#: src/frontend/sdl/main.cpp:2658
 msgid "ZIP NOT SUPPORTED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2642
+#: src/frontend/sdl/main.cpp:2659
 msgid "NOT A DS GAME"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2665 src/frontend/sdl/main.cpp:4935
+#: src/frontend/sdl/main.cpp:2682 src/frontend/sdl/main.cpp:4964
 msgid "FIRMWARE IS BAD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2665 src/frontend/sdl/main.cpp:4935
+#: src/frontend/sdl/main.cpp:2682 src/frontend/sdl/main.cpp:4964
 msgid "DS BIOS IS BAD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2830
+#: src/frontend/sdl/main.cpp:2847
 msgid "DRASTIC"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2830
+#: src/frontend/sdl/main.cpp:2847
 msgid "RETROARCH"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2830
+#: src/frontend/sdl/main.cpp:2847
 msgid "RAW"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2838
+#: src/frontend/sdl/main.cpp:2855
 msgid "BLANK"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2839
+#: src/frontend/sdl/main.cpp:2856
 msgid "COMPRESSED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2840
+#: src/frontend/sdl/main.cpp:2857
 msgid "BESIDE THE ROM"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2844 src/frontend/sdl/settings.cpp:138
+#: src/frontend/sdl/main.cpp:2861 src/frontend/sdl/settings.cpp:138
 msgid "SAVE FILE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2844
+#: src/frontend/sdl/main.cpp:2861
 msgid "THIS GAME HAS MORE THAN ONE SAVE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2844 src/frontend/sdl/main.cpp:2930
+#: src/frontend/sdl/main.cpp:2861 src/frontend/sdl/main.cpp:2947
 msgid "DON'T ASK AGAIN FOR THIS GAME"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2845
+#: src/frontend/sdl/main.cpp:2862
 msgid "A USE THIS SAVE   B THE NEWEST"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2926
+#: src/frontend/sdl/main.cpp:2943
 msgid "NO GBA GAME (RUMBLE PAK)"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2926
+#: src/frontend/sdl/main.cpp:2943
 msgid "NO GBA GAME"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2930
+#: src/frontend/sdl/main.cpp:2947
 msgid "GBA CARTRIDGE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2930
+#: src/frontend/sdl/main.cpp:2947
 msgid "THIS GAME SUPPORTS THESE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2931
+#: src/frontend/sdl/main.cpp:2948
 msgid "A INSERT   B NO GBA GAME"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2942 src/frontend/sdl/main.cpp:4615
+#: src/frontend/sdl/main.cpp:2959 src/frontend/sdl/main.cpp:4643
 msgid "SAVE CANNOT BE READ"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2965
+#: src/frontend/sdl/main.cpp:2982
 msgid "STATE NOT LOADED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3290
+#: src/frontend/sdl/main.cpp:3307
 msgid "NO SHORTCUT FOLDER"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3294
+#: src/frontend/sdl/main.cpp:3311
 msgid "NO DSI NAND (PATHS.DSI_NAND)"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3295
+#: src/frontend/sdl/main.cpp:3312
 msgid "NO DSI BIOS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3296
+#: src/frontend/sdl/main.cpp:3313
 msgid "THE DSI NAND CANNOT BE READ"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3299
+#: src/frontend/sdl/main.cpp:3316
 msgid "THE DSI BIOS CANNOT BE READ"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:3304
+#: src/frontend/sdl/main.cpp:3321
 msgid "{1} ADDED, {2} REMOVED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3605 src/frontend/sdl/settings.cpp:58
+#: src/frontend/sdl/main.cpp:3633 src/frontend/sdl/settings.cpp:58
 msgid "LEFT STICK"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3605 src/frontend/sdl/settings.cpp:58
+#: src/frontend/sdl/main.cpp:3633 src/frontend/sdl/settings.cpp:58
 msgid "RIGHT STICK"
 msgstr ""
 
 #. a hotkey's second binding: {1} is the hotkey, e.g. SAVE STATE.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:3637
+#: src/frontend/sdl/main.cpp:3665
 msgid "{1} (2)"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3723
+#: src/frontend/sdl/main.cpp:3751
 msgid "IN THE FIRMWARE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3809 src/frontend/sdl/main.cpp:3849
+#: src/frontend/sdl/main.cpp:3837 src/frontend/sdl/main.cpp:3877
 msgid "NOT DURING A NETWORK SESSION"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3810
+#: src/frontend/sdl/main.cpp:3838
 msgid "ONLY WITH FRAMESKIP ON"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3812 src/frontend/sdl/main.cpp:3814 src/frontend/sdl/main.cpp:3835
+#: src/frontend/sdl/main.cpp:3840 src/frontend/sdl/main.cpp:3842 src/frontend/sdl/main.cpp:3863
 msgid "THIS SCREEN SCALES IN HARDWARE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3815 src/frontend/sdl/main.cpp:3817 src/frontend/sdl/main.cpp:3819
+#: src/frontend/sdl/main.cpp:3843 src/frontend/sdl/main.cpp:3845 src/frontend/sdl/main.cpp:3847
 msgid "BILINEAR IS ON"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3820
+#: src/frontend/sdl/main.cpp:3848
 msgid "ONLY WITH CHUNKY ON"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3823
+#: src/frontend/sdl/main.cpp:3851
 msgid "THIS SCREEN IS ALWAYS FULL"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3825
+#: src/frontend/sdl/main.cpp:3853
 msgid "NOT WITH TWO WINDOWS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3827 src/frontend/sdl/main.cpp:3829
+#: src/frontend/sdl/main.cpp:3855 src/frontend/sdl/main.cpp:3857
 msgid "PIP LAYOUT ONLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3830
+#: src/frontend/sdl/main.cpp:3858
 msgid "ONLY WHEN THE PIP FADES"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3832 src/frontend/sdl/main.cpp:3837
+#: src/frontend/sdl/main.cpp:3860 src/frontend/sdl/main.cpp:3865
 msgid "DOMINANT LAYOUTS ONLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3834
+#: src/frontend/sdl/main.cpp:3862
 msgid "PIP AND DOMINANT LAYOUTS ONLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3838
+#: src/frontend/sdl/main.cpp:3866
 msgid "ONLY WHEN THE RATIO IS AUTO"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3843
+#: src/frontend/sdl/main.cpp:3871
 msgid "THIS BUILD HAS NO NETWORKING"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3847
+#: src/frontend/sdl/main.cpp:3875
 msgid "ONLY WITH NETWORK FEATURES ON INTERNET"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3851
+#: src/frontend/sdl/main.cpp:3879
 msgid "NEEDS PATHS.DSI_GAMES OR PATHS.GAMES"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3853
+#: src/frontend/sdl/main.cpp:3881
 msgid "A DSI HAS NO GBA SLOT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3854
+#: src/frontend/sdl/main.cpp:3882
 msgid "THIS GAME READS NO GBA GAMES"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3855
+#: src/frontend/sdl/main.cpp:3883
 msgid "NEEDS PATHS.GBA_GAMES"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3857
+#: src/frontend/sdl/main.cpp:3885
 msgid "NO RUMBLE PAK IN SLOT 2"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3860
+#: src/frontend/sdl/main.cpp:3888
 msgid "NO DSI BIOS OR FIRMWARE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3863
+#: src/frontend/sdl/main.cpp:3891
 msgid "ONLY WHEN DSPERATE RUNS THE BACKLIGHTS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3865
+#: src/frontend/sdl/main.cpp:3893
 msgid "NO BOKTAI CARTRIDGE IN SLOT 2"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3870
+#: src/frontend/sdl/main.cpp:3898
 msgid "GPU 3D IS NOT AVAILABLE HERE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3870
+#: src/frontend/sdl/main.cpp:3898
 msgid "ONLY WITH GPU 3D ON"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3871
+#: src/frontend/sdl/main.cpp:3899
 msgid "VULKAN ONLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3875
+#: src/frontend/sdl/main.cpp:3903
 msgid "NEEDS THE VULKAN PRESENT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3876
+#: src/frontend/sdl/main.cpp:3904
 msgid "NOT WITH CHUNKY ON"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4034
+#: src/frontend/sdl/main.cpp:4062
 msgid "SD CARD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4035
+#: src/frontend/sdl/main.cpp:4063
 msgid "LEFT OUT OF THE STATE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4036
+#: src/frontend/sdl/main.cpp:4064
 msgid "THE STATE HAD NO CARD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4036
+#: src/frontend/sdl/main.cpp:4064
 msgid "ITS FOLDER HAS CHANGED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4119
+#: src/frontend/sdl/main.cpp:4147
 msgid "LOCAL WIRELESS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4180
+#: src/frontend/sdl/main.cpp:4208
 msgid "WAITING FOR HOST"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4225
+#: src/frontend/sdl/main.cpp:4253
 msgid "SCAN FAILED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4225
+#: src/frontend/sdl/main.cpp:4253
 msgid "THE NETWORK REFUSED IT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4231
+#: src/frontend/sdl/main.cpp:4259
 msgid "LOOKING FOR A SESSION"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4239
+#: src/frontend/sdl/main.cpp:4267
 msgid "NO SESSION FOUND"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4239
+#: src/frontend/sdl/main.cpp:4267
 msgid "NOBODY IS HOSTING HERE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4247 src/frontend/sdl/main.cpp:5301
+#: src/frontend/sdl/main.cpp:4275 src/frontend/sdl/main.cpp:5330
 msgid "JOINED A SESSION"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4283
+#: src/frontend/sdl/main.cpp:4311
 msgid "ACHIEVEMENT UNLOCKED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4303
+#: src/frontend/sdl/main.cpp:4331
 msgid "NOT AVAILABLE IN THIS BUILD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4306
+#: src/frontend/sdl/main.cpp:4334
 msgid "TURNED OFF"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4307
+#: src/frontend/sdl/main.cpp:4335
 msgid "NOT SIGNED IN"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4308
+#: src/frontend/sdl/main.cpp:4336
 msgid "SIGNING IN..."
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:4309 src/frontend/sdl/main.cpp:4311
+#: src/frontend/sdl/main.cpp:4337 src/frontend/sdl/main.cpp:4339
 msgid "SIGNED IN AS {1}"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4310
+#: src/frontend/sdl/main.cpp:4338
 msgid "LOADING ACHIEVEMENTS..."
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4313
+#: src/frontend/sdl/main.cpp:4341
 msgid "NO ACHIEVEMENTS PUBLISHED FOR THIS GAME YET"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:4315
+#: src/frontend/sdl/main.cpp:4343
 msgid "NO ACHIEVEMENTS FOR THIS ROM - HASH {1}"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:4324
+#: src/frontend/sdl/main.cpp:4352
 msgid "{1}/{2} EARNED  {3}/{4} POINTS  (ENCORE)"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:4324
+#: src/frontend/sdl/main.cpp:4352
 msgid "{1}/{2} EARNED  {3}/{4} POINTS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4801
+#: src/frontend/sdl/main.cpp:4830
 msgid "PLAYER JOINED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4801
+#: src/frontend/sdl/main.cpp:4830
 msgid "PLAYER LEFT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4801
+#: src/frontend/sdl/main.cpp:4830
 msgid "SAVE STATES ARE OFF"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4801
+#: src/frontend/sdl/main.cpp:4830
 msgid "SAVE STATES ARE BACK"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:4874
+#: src/frontend/sdl/main.cpp:4903
 msgid "STATE {1} SAVED"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:4890
+#: src/frontend/sdl/main.cpp:4919
 msgid "STATE {1} LOADED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4934
+#: src/frontend/sdl/main.cpp:4963
 msgid "NO VALID FIRMWARE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4936
+#: src/frontend/sdl/main.cpp:4965
 msgid "BIOS AND FW NEEDED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4937
+#: src/frontend/sdl/main.cpp:4966
 msgid "DS BIOS NEEDED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4938
+#: src/frontend/sdl/main.cpp:4967
 msgid "FIRMWARE NEEDED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4939
+#: src/frontend/sdl/main.cpp:4968
 msgid "GAMES START WITHOUT THE DS MENU"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5347
+#: src/frontend/sdl/main.cpp:5376
 msgid "GPU 3D UNAVAILABLE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5348
+#: src/frontend/sdl/main.cpp:5377
 msgid "DRAWING 3D ON THE CPU"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5357
+#: src/frontend/sdl/main.cpp:5386
 msgid "NOT SAVED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5359
+#: src/frontend/sdl/main.cpp:5388
 msgid "CHECK THE CARD: FULL OR READ-ONLY?"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5367
+#: src/frontend/sdl/main.cpp:5396
 msgid "TURBO TIMING"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5368
+#: src/frontend/sdl/main.cpp:5397
 msgid "NOT THE CONSOLE'S SPEED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5369
+#: src/frontend/sdl/main.cpp:5398
 msgid "GAMES MAY GLITCH OR HANG"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5375
+#: src/frontend/sdl/main.cpp:5404
 msgid "NAND SHORTCUTS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5390
+#: src/frontend/sdl/main.cpp:5419
 msgid "DSI"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5391
+#: src/frontend/sdl/main.cpp:5420
 msgid "CPU TIMING IS NOT EXACT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5392
+#: src/frontend/sdl/main.cpp:5421
 msgid "SYSTEM APPS MAY HANG"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5403
+#: src/frontend/sdl/main.cpp:5432
 msgid "DSI DSP"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5404
+#: src/frontend/sdl/main.cpp:5433
 msgid "UNKNOWN DSP PROGRAM"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5405
+#: src/frontend/sdl/main.cpp:5434
 msgid "WILL RUN VERY SLOWLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5655
+#: src/frontend/sdl/main.cpp:5684
 msgid "SAVED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5655
+#: src/frontend/sdl/main.cpp:5684
 msgid "COULD NOT BE SAVED"
 msgstr ""
 
@@ -759,11 +759,11 @@ msgstr ""
 msgid "CHEATS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:288 src/frontend/sdl/menu.cpp:1275 src/frontend/sdl/menu.cpp:1275
+#: src/frontend/sdl/menu.cpp:288 src/frontend/sdl/menu.cpp:1295 src/frontend/sdl/menu.cpp:1295
 msgid "OPTIONS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:289 src/frontend/sdl/menu.cpp:961
+#: src/frontend/sdl/menu.cpp:289 src/frontend/sdl/menu.cpp:965
 msgid "ACHIEVEMENTS"
 msgstr ""
 
@@ -792,305 +792,321 @@ msgid "POWER OFF"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:856
+#: src/frontend/sdl/menu.cpp:860
 msgid "ANALOG CHEATS  {1} ON"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:856
+#: src/frontend/sdl/menu.cpp:860
 msgid "CHEATS  {1} ON"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:862
+#: src/frontend/sdl/menu.cpp:866
 msgid "NO CHEATS FOR THIS GAME"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:917
+#: src/frontend/sdl/menu.cpp:921
 msgid "GAMES  {1}"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:924
+#: src/frontend/sdl/menu.cpp:928
 msgid "NO GAMES FOUND -- SET [PATHS] GAMES IN THE CONFIG FILE"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:965
+#: src/frontend/sdl/menu.cpp:969
 msgid "ACHIEVEMENTS  {1}/{2}"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:976
+#: src/frontend/sdl/menu.cpp:980
 msgid "NO ACHIEVEMENTS LOADED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:998
+#: src/frontend/sdl/menu.cpp:1002
 msgid "NOT SUPPORTED BY THIS EMULATOR YET"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1066
+#: src/frontend/sdl/menu.cpp:1070
 msgid "SIGN OUT"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1067
+#: src/frontend/sdl/menu.cpp:1071
 msgid "SIGN IN"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1068
+#: src/frontend/sdl/menu.cpp:1072
 msgid "VIEW ACHIEVEMENTS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1069
+#: src/frontend/sdl/menu.cpp:1073
 msgid "UNLOCK NOTICES"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1070
+#: src/frontend/sdl/menu.cpp:1074
 msgid "SCREENSHOT ON UNLOCK"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1072
+#: src/frontend/sdl/menu.cpp:1076
 msgid "ENCORE (NEXT LAUNCH)"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1106 src/frontend/sdl/settings.cpp:18 src/frontend/sdl/settings.cpp:54
+#: src/frontend/sdl/menu.cpp:1110 src/frontend/sdl/settings.cpp:18 src/frontend/sdl/settings.cpp:54
 msgid "ON"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1106 src/frontend/sdl/settings.cpp:18 src/frontend/sdl/settings.cpp:24
+#: src/frontend/sdl/menu.cpp:1110 src/frontend/sdl/settings.cpp:18 src/frontend/sdl/settings.cpp:24
 #: src/frontend/sdl/settings.cpp:26 src/frontend/sdl/settings.cpp:28 src/frontend/sdl/settings.cpp:41
 #: src/frontend/sdl/settings.cpp:54 src/frontend/sdl/settings.cpp:55 src/frontend/sdl/settings.cpp:58
 msgid "OFF"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1252 src/frontend/sdl/menu.cpp:1289
+#: src/frontend/sdl/menu.cpp:1267 src/frontend/sdl/menu.cpp:1314
 msgid "EMULATION"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1252 src/frontend/sdl/menu.cpp:1289
+#: src/frontend/sdl/menu.cpp:1267 src/frontend/sdl/menu.cpp:1314
 msgid "VISUAL FX"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1252 src/frontend/sdl/menu.cpp:1289 src/frontend/sdl/settings.cpp:218
+#: src/frontend/sdl/menu.cpp:1267 src/frontend/sdl/menu.cpp:1314 src/frontend/sdl/settings.cpp:218
 msgid "LAYOUT"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1252
+#: src/frontend/sdl/menu.cpp:1267
 msgid "CONTROLS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1252 src/frontend/sdl/menu.cpp:1289
+#: src/frontend/sdl/menu.cpp:1267 src/frontend/sdl/menu.cpp:1314
 msgid "ANALOG"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1252 src/frontend/sdl/menu.cpp:1289
+#: src/frontend/sdl/menu.cpp:1267 src/frontend/sdl/menu.cpp:1314
 msgid "DS OPTIONS"
 msgstr ""
 
+#: src/frontend/sdl/menu.cpp:1272
+msgid "EJECT SD CARD 2"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1272
+msgid "SD CARD 2 CAN BE REMOVED"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1272
+msgid "SD CARD 2 IS IN USE"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1272
+msgid "SD CARD 2 DID NOT EJECT"
+msgstr ""
+
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1256 src/frontend/sdl/menu.cpp:1257
+#: src/frontend/sdl/menu.cpp:1273 src/frontend/sdl/menu.cpp:1274
 msgid "SAVE TO < {1} >"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1256
+#: src/frontend/sdl/menu.cpp:1273
 msgid "THIS GAME"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1257
+#: src/frontend/sdl/menu.cpp:1274
 msgid "GLOBAL"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1312
+#: src/frontend/sdl/menu.cpp:1337
 msgid "COMPATIBLE CHEATS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1333
+#: src/frontend/sdl/menu.cpp:1358
 msgid "ENABLE ONE OF THIS ROM'S PATCHES, THEN SET ANALOG PATCH BELOW"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1337
+#: src/frontend/sdl/menu.cpp:1362
 msgid "RESTART REQUIRED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1338
+#: src/frontend/sdl/menu.cpp:1363
 msgid "APPLIED WHEN THE MENU CLOSES"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1442
+#: src/frontend/sdl/menu.cpp:1467
 msgid "CONTROLS  {1}"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1442
+#: src/frontend/sdl/menu.cpp:1467
 msgid "PAD"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1442
+#: src/frontend/sdl/menu.cpp:1467
 msgid "KEYBOARD"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1470
+#: src/frontend/sdl/menu.cpp:1495
 msgid "STYLUS SPEED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1473
+#: src/frontend/sdl/menu.cpp:1498
 msgid "PRESS ANY..."
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1489
+#: src/frontend/sdl/menu.cpp:1514
 msgid "LEFT/RIGHT CHANGE SPEED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1490
+#: src/frontend/sdl/menu.cpp:1515
 msgid "PRESS THE CONTROL TO BIND,"
 msgstr ""
 
 #. {1} is a button.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1492
+#: src/frontend/sdl/menu.cpp:1517
 msgid "{1} AGAIN: RESET ALL"
 msgstr ""
 
 #. {1}, {2}, {3} are buttons; keep each beside the word it labels.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1494
+#: src/frontend/sdl/menu.cpp:1519
 msgid "{1} BIND   {2} CLEAR   {3} DEFAULTS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1495
+#: src/frontend/sdl/menu.cpp:1520
 msgid "UP/DOWN SELECT  L/R COLUMN"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1496
+#: src/frontend/sdl/menu.cpp:1521
 msgid "OR ESCAPE TO CANCEL"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1497
+#: src/frontend/sdl/menu.cpp:1522
 msgid "L/R KEYBOARD OR PAD"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1497
+#: src/frontend/sdl/menu.cpp:1522
 msgid "L/R SWAP COLUMN"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1541
+#: src/frontend/sdl/menu.cpp:1566
 msgid "SIGN-IN NETWORKS (802.1X) ARE NOT SUPPORTED"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1543
+#: src/frontend/sdl/menu.cpp:1568
 msgid "PASSPHRASE FOR {1}"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1552
+#: src/frontend/sdl/menu.cpp:1577
 msgid "OPEN"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1557
+#: src/frontend/sdl/menu.cpp:1582
 msgid "WI-FI"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1577
+#: src/frontend/sdl/menu.cpp:1602
 msgid "NO NETWORKS FOUND"
 msgstr ""
 
 #. {1}, {2} and {3} are face-button icons; keep each beside the word it labels.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1606
+#: src/frontend/sdl/menu.cpp:1631
 msgid "{1} BACK"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1607
+#: src/frontend/sdl/menu.cpp:1632
 msgid "{1} JOIN   {2} SCAN AGAIN   {3} BACK"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1619
+#: src/frontend/sdl/menu.cpp:1644
 msgid "LOWERCASE"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1619
+#: src/frontend/sdl/menu.cpp:1644
 msgid "CAPITALS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1619
+#: src/frontend/sdl/menu.cpp:1644
 msgid "SYMBOLS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1648
+#: src/frontend/sdl/menu.cpp:1673
 msgid "RA USERNAME"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1648
+#: src/frontend/sdl/menu.cpp:1673
 msgid "RA PASSWORD"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1711
+#: src/frontend/sdl/menu.cpp:1736
 msgid "{1} TYPE   {2} DELETE   {3} SPACE"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1712
+#: src/frontend/sdl/menu.cpp:1737
 msgid "{1} TYPE   {2} DELETE"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1713
+#: src/frontend/sdl/menu.cpp:1738
 msgid "L CAPITALS   R SYMBOLS   START DONE   {1} CANCEL"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1763
+#: src/frontend/sdl/menu.cpp:1788
 msgid "SLOT < {1} >"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1803
+#: src/frontend/sdl/menu.cpp:1828
 msgid "DELETE STATE"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1803
+#: src/frontend/sdl/menu.cpp:1828
 msgid "STATE SLOT"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1803
+#: src/frontend/sdl/menu.cpp:1828
 msgid "MENU"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1803
+#: src/frontend/sdl/menu.cpp:1828
 msgid "PAUSED"
 msgstr ""
 
 #. {1} is a face-button icon.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1807
+#: src/frontend/sdl/menu.cpp:1832
 msgid "{1} DONE"
 msgstr ""
 
 #. {1} is a face-button icon.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1807
+#: src/frontend/sdl/menu.cpp:1832
 msgid "{1} DELETE"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1823
+#: src/frontend/sdl/menu.cpp:1848
 msgid "SURE?"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1823
+#: src/frontend/sdl/menu.cpp:1848
 msgid "USED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1823
+#: src/frontend/sdl/menu.cpp:1848
 msgid "EMPTY"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1824
+#: src/frontend/sdl/menu.cpp:1849
 msgid "AUTO {1}"
 msgstr ""
 
 #. a state slot's row: {1} is its number, {2} USED, EMPTY or SURE?.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1826
+#: src/frontend/sdl/menu.cpp:1851
 msgid "{1} {2}"
 msgstr ""
 

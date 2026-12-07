@@ -226,6 +226,9 @@ R"(# DSperate settings. Command-line flags override this file. Two files next
 # games = /path/to/games        # the library the loader card lists on a firmware boot (.nds and .zip,
                                 # one level; DSiWare .nds/.dsi/.srl/.cia too, zipped or not, marked
                                 # [DSi]). Unset, the picker says so.
+# games_extra = /path/to/games  # a second folder listed with the first while it is there, such as a
+                                # removable card's (its NDS subfolder too). The list is read again
+                                # each time it comes up.
 # dsi_photos = /path/to/folder  # pictures the DSi's cameras can be shown (JPEG, PNG, BMP; one level).
                                 # [emu] dsi_camera_image names one; DS OPTIONS in the menu picks it
 # dsi_games = /path/to/folder   # the DSi games folder (e.g. a frontend's own DSiWare folder): where

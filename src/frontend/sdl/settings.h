@@ -90,6 +90,11 @@ struct SettingsHost {
   virtual bool save_per_game() const = 0;
   virtual void set_save_per_game(bool on) = 0;
   virtual bool has_game() const = 0;   // false: no per-game file to save to
+  // A card in a second slot, where the system mounts one for its games (OSperate): whether one is
+  // mounted, and unmounting it so it can be pulled. Busy: something on it is open (the running game).
+  enum class Eject : u8 { Done, Busy, Failed };
+  virtual bool second_card() const { return false; }
+  virtual Eject eject_second_card() { return Eject::Failed; }
 
   // The Controls page. Bindings have no range/choices; the value comes from
   // a key press rather than stepping through possibilities. `pad` picks the

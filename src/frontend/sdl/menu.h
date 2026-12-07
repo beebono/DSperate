@@ -303,6 +303,11 @@ private:
   // One row per page, kept while the menu is open so backing out and back in
   // lands where it was left.
   int  opt_row_ = 0;
+  // The Options page's EJECT SD CARD 2 row, there while the page is open if a second card was mounted
+  // when it opened; afterwards it says how the eject went.
+  enum class Card2 : u8 { None, Offer, Ejected, Busy, Failed };
+  Card2 card2_ = Card2::None;
+  int option_rows() const;
   int  set_row_[5] = {};         // Emulation, VisualFx, Layout, DsOptions, Analog
   mutable int set_top_[5] = {};  // written by draw; scroll depends on canvas rows fitted
   bool have_options() const { return host_ != nullptr; }

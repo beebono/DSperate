@@ -1038,6 +1038,11 @@ struct FakeHost : ds::sdl::SettingsHost {
   std::map<std::string, bool> off;      // rows the test has switched off
   std::vector<std::string> writes;      // keys set, in order
   bool per_game = false, game = true, pad = false, capturing_ = false;
+  bool card2 = false;                   // a card in the second slot
+  Eject eject_result = Eject::Done;
+  int ejects = 0;
+  bool second_card() const override { return card2; }
+  Eject eject_second_card() override { ++ejects; if (eject_result == Eject::Done) card2 = false; return eject_result; }
   const char* user_note = nullptr;   // non-null when a firmware dump holds them
   std::string pending;                  // what the "device" is about to report
   int commits = 0;
@@ -1704,6 +1709,67 @@ void test_text_editor() {
   CHECK(h.kv["user.nickname"].empty());
 }
 
+// EJECT SD CARD 2 sits on the Options page between the pages and the save-to switch, only while a
+// second card is in, and says how the eject went.
+void test_second_card_row() {
+  const auto open_options = [](Menu& m) {
+    m.set_open(true);
+    for (int i = 0; i < 3; ++i) m.input(press(B::BTN_DOWN));
+    m.input(press(B::BTN_A));
+  };
+  {
+    FakeHost h;                                                  // no card: the row after the pages is save-to
+    Menu m;
+    m.set_settings_host(&h);
+    open_options(m);
+    for (int i = 0; i < 6; ++i) m.input(press(B::BTN_DOWN));
+    m.input(press(B::BTN_A));
+    CHECK(h.ejects == 0 && h.per_game);
+  }
+  FakeHost h;
+  h.card2 = true;
+  h.eject_result = FakeHost::Eject::Busy;
+  Menu m;
+  m.set_settings_host(&h);
+  open_options(m);
+  for (int i = 0; i < 6; ++i) m.input(press(B::BTN_DOWN));
+  dump_page(m, "options-card");
+  m.input(press(B::BTN_A));                                      // the running game is on it
+  CHECK(h.ejects == 1 && h.card2 && !h.per_game);
+  dump_page(m, "options-card-busy");
+  h.eject_result = FakeHost::Eject::Done;
+  m.input(press(B::BTN_A));                                      // asked again, and it goes
+  CHECK(h.ejects == 2 && !h.card2);
+  dump_page(m, "options-card-ejected");
+  m.input(press(B::BTN_A));                                      // nothing left to eject
+  CHECK(h.ejects == 2);
+  m.input(press(B::BTN_DOWN));                                   // the save-to switch is still under it
+  m.input(press(B::BTN_A));
+  CHECK(h.per_game);
+  m.input(press(B::BTN_DOWN));                                   // and the list wraps from there
+  m.input(press(B::BTN_A));                                      // EMULATION
+  CHECK(m.input(press(B::BTN_B)) == Menu::Result::None);
+  // Left and opened again with the card gone: the row is too.
+  m.input(press(B::BTN_B));
+  m.input(press(B::BTN_A));
+  for (int i = 0; i < 6; ++i) m.input(press(B::BTN_DOWN));
+  m.input(press(B::BTN_A));
+  CHECK(!h.per_game && h.ejects == 2);
+  // The page stays inside the canvas with the row there.
+  h.card2 = true;
+  m.input(press(B::BTN_B));
+  m.input(press(B::BTN_A));
+  for (const auto& [cw, ch] : {std::pair{256, 192}, std::pair{640, 480}, std::pair{1024, 768}}) {
+    std::vector<u32> fb(static_cast<size_t>(cw + 2) * (ch + 2), 0x12345678);
+    m.draw(ds::sdl::Canvas{fb.data() + (cw + 2) + 1, static_cast<u32>(cw + 2), cw, ch});
+    bool clean = true;
+    for (int y = 0; y < ch + 2; ++y)
+      for (int x = 0; x < cw + 2; ++x)
+        if ((y == 0 || y == ch + 1 || x == 0 || x == cw + 1) && fb[static_cast<size_t>(y) * (cw + 2) + x] != 0x12345678) clean = false;
+    CHECK(clean);
+  }
+}
+
 // The DS Options page is editable either way: with a generated firmware the
 // values are [user] in the config, with a dump they are the dump's own pages.
 // Only where they are kept differs, and the page says which.
@@ -1885,6 +1951,7 @@ int main() {
   test_controls_repaints_when_a_capture_is_cancelled();
   test_controls_opens_on_the_pad();
   test_text_editor();
+  test_second_card_row();
   test_ds_options_with_a_firmware_dump();
   test_save_target_switch();
   test_canvas_sizes();

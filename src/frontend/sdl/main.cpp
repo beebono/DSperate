@@ -896,11 +896,12 @@ std::string shortcuts_dir(const ds::sdl::Config& cfg) {
   return d.empty() ? cfg.str("paths.games") : d;
 }
 
-std::vector<ds::sdl::Menu::GameEntry> enumerate_games(const std::string& dir) {
+// `optional`: a folder that may well not be there (a card that is not in), so nothing is said when it is not.
+std::vector<ds::sdl::Menu::GameEntry> enumerate_games(const std::string& dir, bool optional = false) {
   std::vector<ds::sdl::Menu::GameEntry> games;
   if (dir.empty()) return games;
   DIR* d = opendir(dir.c_str());
-  if (!d) { std::fprintf(stderr, "games: cannot read %s\n", dir.c_str()); return games; }
+  if (!d) { if (!optional) std::fprintf(stderr, "games: cannot read %s\n", dir.c_str()); return games; }
   while (dirent* e = readdir(d)) {
     const std::string name = e->d_name;
     if (name.empty() || name[0] == '.') continue;
@@ -931,10 +932,26 @@ std::vector<ds::sdl::Menu::GameEntry> enumerate_games(const std::string& dir) {
 // Games folder plus the shortcut folder's titles when that's elsewhere.
 std::vector<ds::sdl::Menu::GameEntry> enumerate_library(const ds::sdl::Config& cfg) {
   std::vector<ds::sdl::Menu::GameEntry> games = enumerate_games(cfg.str("paths.games"));
+  // paths.games_extra: a second folder, such as a removable card's, listed with the first while it is
+  // there. Its NDS subfolder too, which is where a card set up for another handheld keeps them.
+  const std::string extra = cfg.str("paths.games_extra");
   const std::string sc = dsi_games_dir(cfg);
-  if (sc.empty() || sc == cfg.str("paths.games")) return games;
-  for (ds::sdl::Menu::GameEntry& g : enumerate_games(sc))
-    if (ds::io::is_shortcut_name(g.path)) games.push_back(std::move(g));
+  const bool shortcuts_apart = !sc.empty() && sc != cfg.str("paths.games");
+  if (extra.empty() && !shortcuts_apart) return games;
+  if (!extra.empty() && extra != cfg.str("paths.games")) {
+    const auto add = [&](const std::string& dir) {
+      for (ds::sdl::Menu::GameEntry& g : enumerate_games(dir, true)) games.push_back(std::move(g));
+    };
+    add(extra);
+    // A file system that ignores case shows the one folder under both spellings.
+    struct stat up{}, lo{};
+    const bool has_up = stat((extra + "/NDS").c_str(), &up) == 0, has_lo = stat((extra + "/nds").c_str(), &lo) == 0;
+    if (has_up) add(extra + "/NDS");
+    if (has_lo && !(has_up && up.st_ino == lo.st_ino && up.st_dev == lo.st_dev)) add(extra + "/nds");
+  }
+  if (shortcuts_apart)
+    for (ds::sdl::Menu::GameEntry& g : enumerate_games(sc))
+      if (ds::io::is_shortcut_name(g.path)) games.push_back(std::move(g));
   auto key = [](const std::string& t) { return t.compare(0, 6, "[DSi] ") == 0 ? t.substr(6) : t; };
   std::stable_sort(games.begin(), games.end(), [&](const ds::sdl::Menu::GameEntry& a, const ds::sdl::Menu::GameEntry& b) {
     return key(a.title) < key(b.title);
@@ -3569,6 +3586,17 @@ sdl_ready:
 
     bool has_game() const override { return !game_ini.empty(); }
 
+    // The second card slot, through the supervisor (contract: card-status, card-eject).
+    bool second_card() const override {
+      return g_supervised && control_request("card-status", 3000).compare(0, 7, "mounted") == 0;
+    }
+    Eject eject_second_card() override {
+      const std::string r = control_request("card-eject", 30000);
+      std::fprintf(stderr, "second card: eject %s\n", r.empty() ? "got no answer" : r.c_str());
+      // "none": it went by itself (pulled) since the page opened, which is as good as ejected.
+      return r == "ejected" || r == "none" ? Eject::Done : r.compare(0, 6, "failed") == 0 ? Eject::Busy : Eject::Failed;
+    }
+
     // --- Controls ---------------------------------------------------------
     ds::sdl::Input& input;
     std::function<void()> reconfigure_input;
@@ -4772,6 +4800,7 @@ sdl_ready:
   while (!input.quit() && !g_signalled && (frame_limit == 0 || frames < static_cast<u64>(frame_limit))) {
     // Without dumps the game list is all there is: nothing may close it into a machine with no menu.
     if (no_firmware && (!paused || !menu.open())) {
+      games = enumerate_library(cfg);
       menu.open_games();
       set_paused(true);
       menu_dirty = true;
@@ -5661,7 +5690,13 @@ sdl_ready:
     if (pause_pending && present) {
       pause_pending = false;
       // Raising the picker and the pause menu are the same stop.
-      if (launching) { launching = false; wifi_pending = false; menu.open_games(); }
+      if (launching) {
+        launching = false;
+        wifi_pending = false;
+        // Read again each time it goes up: games copied over since, a second card put in or taken out.
+        games = enumerate_library(cfg);
+        menu.open_games();
+      }
       else if (wifi_pending) { wifi_pending = false; menu.open_wifi(); }
       else {
         menu.set_slot(state_slot);

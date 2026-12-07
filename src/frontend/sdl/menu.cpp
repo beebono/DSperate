@@ -649,7 +649,11 @@ Menu::Result Menu::handle(u32 presses) {
   if (!hit(B::BTN_A) && !hit(B::BTN_START)) return Result::None;
   if (item == kSlotRow) { push(Page::Slot); slot_row_ = slot_; slot_delete_ = slot_armed_ = false; return Result::None; }
   if (item == kCheatRow) { open_cheats(false); return Result::None; }
-  if (item == kOptionsRow) { push(Page::Options); return Result::None; }
+  if (item == kOptionsRow) {
+    card2_ = host_->second_card() ? Card2::Offer : Card2::None;
+    push(Page::Options);
+    return Result::None;
+  }
   if (item == kCheevosRow) {
     // Always the account page: answers signed-in/has-set/why-not and carries
     // the switches; the achievement list is one row away from there.
@@ -1203,18 +1207,29 @@ void Menu::step_setting(int dir) {
   host_->set(s.key, next);
 }
 
+// The pages, then EJECT SD CARD 2 while a second card is in, then the save-to switch.
+int Menu::option_rows() const {
+  return kOptionPages + (card2_ != Card2::None ? 1 : 0) + (host_ && host_->has_game() ? 1 : 0);
+}
+
 Menu::Result Menu::handle_options(u32 presses) {
   using B = io::Io::Button;
   const auto hit = [&](B b) { return (presses >> b) & 1; };
-  const int rows = kOptionPages + (host_->has_game() ? 1 : 0);
+  const int rows = option_rows();
+  if (opt_row_ >= rows) opt_row_ = rows - 1;
   if (hit(B::BTN_UP))   opt_row_ = (opt_row_ + rows - 1) % rows;
   if (hit(B::BTN_DOWN)) opt_row_ = (opt_row_ + 1) % rows;
-  const bool save_row = host_->has_game() && opt_row_ == kOptionPages;
+  const bool card_row = card2_ != Card2::None && opt_row_ == kOptionPages;
+  const bool save_row = host_->has_game() && opt_row_ == rows - 1 && !card_row;
+  if (card_row && (hit(B::BTN_A) || hit(B::BTN_START)) && (card2_ == Card2::Offer || card2_ == Card2::Busy)) {
+    const SettingsHost::Eject e = host_->eject_second_card();
+    card2_ = e == SettingsHost::Eject::Done ? Card2::Ejected : e == SettingsHost::Eject::Busy ? Card2::Busy : Card2::Failed;
+  }
   // Left/right work the save-to switch in place, as they do the slot row.
   if (save_row && (hit(B::BTN_LEFT) || hit(B::BTN_RIGHT) || hit(B::BTN_A) || hit(B::BTN_START)))
     host_->set_save_per_game(!host_->save_per_game());
   if (hit(B::BTN_B)) { pop(); return Result::None; }
-  if (save_row || (!hit(B::BTN_A) && !hit(B::BTN_START))) return Result::None;
+  if (save_row || card_row || (!hit(B::BTN_A) && !hit(B::BTN_START))) return Result::None;
   static constexpr Page kPages[kOptionPages] = {Page::Emulation, Page::VisualFx, Page::Layout, Page::Controls, Page::Analog, Page::DsOptions};
   push(kPages[opt_row_]);
   if (page() == Page::Controls) {
@@ -1251,8 +1266,10 @@ Menu::Result Menu::handle_settings(u32 presses) {
 void Menu::draw_options(const Canvas& d) const {
   static constexpr const char* kItems[kOptionPages] = {N_("EMULATION"), N_("VISUAL FX"), N_("LAYOUT"), N_("CONTROLS"), N_("ANALOG"), N_("DS OPTIONS")};
   Metrics m = metrics(d);
-  const int rows = kOptionPages + (host_ && host_->has_game() ? 1 : 0);
+  const int rows = option_rows();
+  const bool has_save = host_ && host_->has_game();
   const bool per_game = host_ && host_->save_per_game();
+  const char* const kCard[] = {"", N_("EJECT SD CARD 2"), N_("SD CARD 2 CAN BE REMOVED"), N_("SD CARD 2 IS IN USE"), N_("SD CARD 2 DID NOT EJECT")};
   const std::string save_this = trf("SAVE TO < {1} >", {tr("THIS GAME")});
   const std::string save_global = trf("SAVE TO < {1} >", {tr("GLOBAL")});
   const std::string& save_row = per_game ? save_this : save_global;
@@ -1261,8 +1278,11 @@ void Menu::draw_options(const Canvas& d) const {
   const auto widest_row = [&](const Metrics& mm) {
     int w = 0;
     for (int i = 0; i < kOptionPages; ++i) w = std::max(w, text_width(mm.s, tr(kItems[i])));
-    if (rows > kOptionPages)
+    if (has_save)
       w = std::max({w, text_width(mm.s, save_this.c_str()), text_width(mm.s, save_global.c_str())});
+    // Every wording the card row can take, so ejecting does not resize the panel either.
+    if (card2_ != Card2::None)
+      for (int i = 1; i < 5; ++i) w = std::max(w, text_width(mm.s, tr(kCard[i])));
     return w;
   };
   // Step the scale down rather than clip, as the root page does.
@@ -1279,6 +1299,11 @@ void Menu::draw_options(const Canvas& d) const {
     if (i == opt_row_) fill_rect(d, px0 + m.pad, ry - m.s, panel_w - 2 * m.pad, m.row_h, kSel);
     if (i < kOptionPages) {
       draw_text(d, px0 + m.pad + 3 * m.s, ry, m.s, kInk, tr(kItems[i]));
+      continue;
+    }
+    if (card2_ != Card2::None && i == kOptionPages) {
+      const u32 ink = card2_ == Card2::Offer ? kInk : card2_ == Card2::Ejected ? kEdgeText : kWarn;
+      draw_text(d, px0 + m.pad + 3 * m.s, ry, m.s, ink, tr(kCard[static_cast<int>(card2_)]));
       continue;
     }
     draw_text(d, px0 + m.pad + 3 * m.s, ry, m.s, kInk, save_row.c_str());
