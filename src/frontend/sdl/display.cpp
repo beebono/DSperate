@@ -532,6 +532,7 @@ void Display::draw_gpu(const u32* const fb[SCREENS], const Merge3D* merge) {
 }
 
 void Display::draw_async(Display* const ds[], int n, const u32* const fb[SCREENS], const Merge3D* merge, const bool* held) {
+  struct NoteShown { ~NoteShown() { note_shown(); } } note_shown_on_exit;
   // One copy of the frame for every window: the core writes the next frame
   // into fb while the present thread reads this one. Reused once the job
   // that read it is done.
@@ -595,6 +596,7 @@ void Display::draw_async(Display* const ds[], int n, const u32* const fb[SCREENS
 }
 
 void Display::draw(const u32* const fb[SCREENS], const Merge3D* merge) {
+  struct NoteShown { ~NoteShown() { note_shown(); } } note_shown_on_exit;
   sync();
   if (gpu_) { draw_gpu(fb, merge); return; }
   if (disp_) {
@@ -1148,6 +1150,7 @@ bool Display::canvas(CanvasView& out) const {
 }
 
 void Display::present() {
+  struct NoteShown { ~NoteShown() { note_shown(); } } note_shown_on_exit;
   sync();
   if (disp_) {
     const u32* fb[SCREENS];

@@ -100,6 +100,7 @@ using ds::i18n::trf;
 #include <mutex>
 #include <thread>
 #include <atomic>
+#include <chrono>
 #include <ctime>
 #include <string>
 #include <random>
@@ -1479,6 +1480,45 @@ int  g_exit_code = 0;   // what main() returns to the supervisor when nothing re
 constexpr int kExitPowerOff = 70, kExitRelaunch = 72;
 int  g_control = -1;    // OSPERATE_CONTROL: DSperate's end of the supervisor's control socket
 
+// Start-up timeline, in seconds since the kernel started (CLOCK_BOOTTIME, so it lines up with a boot
+// log): logged once, at the first frame shown. 0 = not reached.
+double boot_seconds() {
+  timespec t{};
+  clock_gettime(CLOCK_BOOTTIME, &t);
+  return static_cast<double>(t.tv_sec) + static_cast<double>(t.tv_nsec) * 1e-9;
+}
+struct StartupMarks { double start = 0, gate = 0, sdl = 0, displays = 0; bool logged = false; };
+StartupMarks g_startup;
+void log_first_frame() {
+  if (g_startup.logged) return;
+  g_startup.logged = true;
+  const double now = boot_seconds();
+  std::fprintf(stderr, "startup: since boot, process %.3f s, display gate %.3f s, SDL %.3f s, displays %.3f s, first frame %.3f s\n",
+               g_startup.start, g_startup.gate, g_startup.sdl, g_startup.displays, now);
+}
+
+// OSPERATE_DISPLAY_GATE (contract): files, ':'-separated. Start-up holds before SDL opens the display
+// until one of them exists, so that a boot logo still playing keeps the panels until it has finished;
+// everything before (settings, the BIOS and the game) loads in the meantime. Never more than 10 s.
+void wait_display_gate() {
+  const char* g = std::getenv("OSPERATE_DISPLAY_GATE");
+  if (!g || !*g) return;
+  std::vector<std::string> files;
+  for (const char* p = g; *p;) {
+    const char* e = std::strchr(p, ':');
+    const size_t n = e ? static_cast<size_t>(e - p) : std::strlen(p);
+    if (n) files.emplace_back(p, n);
+    p += n + (e ? 1 : 0);
+  }
+  const double t0 = boot_seconds();
+  for (;;) {
+    for (const std::string& f : files)
+      if (::access(f.c_str(), F_OK) == 0) return;
+    if (boot_seconds() - t0 > 10.0) { std::fprintf(stderr, "startup: display gate %s never opened; going on\n", g); return; }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+}
+
 // Asks the supervisor to put the handheld to sleep (contract: control socket). Woken, or woken with the
 // battery too low to go on (OSperate's sleep checks it on a timed wake every few hours), or not asleep at all.
 enum class Suspend { Woke, BatteryLow, Failed };
@@ -1675,6 +1715,7 @@ std::vector<std::string> firmware_command_line(int argc, char** argv, int rom_ar
 }
 
 static int run(int argc, char** argv) {
+  if (g_startup.start == 0) g_startup.start = boot_seconds();
   take_quit_signals();
   const char* rom = nullptr;
   int rom_argi = -1;                  // argv index of the ROM, for POWER CYCLE / SWAP's command line
@@ -2293,6 +2334,8 @@ static int run(int argc, char** argv) {
   // and the menu's pips assume it. SDL2 otherwise uses labels on Nintendo pads.
   SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
 #endif
+  wait_display_gate();
+  if (g_startup.gate == 0) g_startup.gate = boot_seconds();
   if (SDL_Init(init) != 0) {
     if ((init & SDL_INIT_AUDIO) && !driver_forced && !audio_driver.empty()) {
       unsetenv("SDL_AUDIODRIVER");
@@ -2346,7 +2389,9 @@ sdl_ready:
       cache_dir = dir;
     }
   }
+  if (g_startup.sdl == 0) g_startup.sdl = boot_seconds();
   if (!open_displays(vs, display, display2)) { SDL_Quit(); return 1; }
+  if (g_startup.displays == 0) g_startup.displays = boot_seconds();
   std::string gpu3d_refused;   // set where video.gpu3d is on and no raster starts: told on screen once the frame loop runs
   ds::u32 gpu3d_scale2_asked = 2;   // the scale last given to the raster, half units (it takes it at its next frame: Renderer3D::gpu_scale2() is the one in use)
   // Let fullscreen windows take their final size before the ROM loads (see
@@ -2362,6 +2407,8 @@ sdl_ready:
       SDL_Delay(8);
     }
   }
+  // The settling frames above are blank: the timeline's first frame is the first with a picture.
+  if (!g_startup.logged) ds::sdl::Display::first_shown = log_first_frame;
   // Single-screen layout shows one screen (core skips the other's engine);
   // every other layout, and dual-window, shows both.
   auto apply_visibility = [&] {
