@@ -3316,6 +3316,37 @@ sdl_ready:
   const bool autosave_png = autosave_png_cfg != "false" && autosave_png_cfg != "0" && !autosave_png_cfg.empty();
   bool ff_toggle = cfg.flag("emu.fast_forward", false);
   int ff_speed = cfg.num("emu.ff_speed", 0), ff_skip = cfg.num("emu.ff_skip", 3);
+  // emu.boot_fast: a console's own menu boot (no game named) fast-forwards, silent, through the
+  // console's logo and loading until the player presses or touches something, or its picture has
+  // been still for kBootStill frames (the menu, or Health and Safety, waiting), at most kBootMax.
+  const std::string boot_fast_cfg = cfg.str("emu.boot_fast", "auto");
+  bool boot_ff = boot_firmware && !record && !replay &&
+                 (boot_fast_cfg == "on" || (boot_fast_cfg == "auto" && g_supervised));
+  constexpr u64 kBootStill = 120, kBootMax = 1800;
+  static const u32 kBootQuietPixels = [] { const char* e = std::getenv("DS_BOOT_FAST_QUIET"); return e ? static_cast<u32>(std::atoi(e)) : 1024u; }();
+  // Of 98304 pixels, per drawn frame (DS_BOOT_FAST_QUIET overrides; DS_BOOT_FAST_LOG prints each count). Measured on
+  // the RG DS Plus: waiting, the DS menu's clock changes up to ~110 and the DSi's "touch the screen" line up to 804;
+  // the logos and the Health and Safety fade-in change 1,400 to all of them. The longest still stretch before the
+  // wait is 60 frames (the DS's black, then its white screen), so kBootStill has room.
+  u64 boot_ff_from = nds.frame_count, boot_ff_drawn = 0;
+  std::vector<u32> boot_ff_prev(boot_ff ? 2 * 256 * 192 : 0);
+  double boot_ff_t0 = boot_seconds();
+  bool boot_was_pressing = true;   // a button held from before the start is not a press
+  // The DSi's Health and Safety screen waits for a touch, and the DSi Menu then loads for ~2.2 s. Once, a press within
+  // kBootRearm frames of the boot fast-forward ending arms a second one, started by the next big change (the screen
+  // fading out) and ended the same ways.
+  constexpr u64 kBootRearm = 600;
+  constexpr u32 kBootTransitionPixels = 4096;   // the fade-out changes ~9,000-10,000 a frame; the waiting menu under 1,024
+  bool boot_rearm_ok = boot_ff && nds.dsi, boot_rearm_armed = false;
+  u64 boot_rearm_until = 0;
+  const auto end_boot_ff = [&](const char* why) {
+    if (!boot_ff) return;
+    boot_ff = false;
+    if (boot_rearm_ok) { boot_rearm_ok = false; boot_rearm_until = nds.frame_count + kBootRearm; }
+    std::fprintf(stderr, "boot: fast through %llu frames (%.2f s of console time) in %.2f s, until %s\n",
+                 static_cast<unsigned long long>(nds.frame_count - boot_ff_from), (nds.frame_count - boot_ff_from) / 59.8261,
+                 boot_seconds() - boot_ff_t0, why);
+  };
   bool was_fast = false;
   ds::sdl::RtBudget rt_budget;   // RLIMIT_RTTIME (rt_budget.h)
   int ff_since = 0;           // frames since the last present, for fast forward's ff_skip
@@ -5206,7 +5237,22 @@ sdl_ready:
     // With per-scanline scaling the core writes straight into the
     // panel-sized texture, so the scale cost lands inside run_frame()
     // rather than present; DS_FPS's emu/draw split shifts accordingly.
+    {
+      const bool pressing = in.buttons || in.down || in.lid;
+      const bool new_press = pressing && !boot_was_pressing;
+      boot_was_pressing = pressing;
+      if (boot_ff) {
+        if (new_press) end_boot_ff("a press");
+        else if (menu_over_live || paused || net_live) end_boot_ff("the menu or a pause");
+        else if (nds.frame_count - boot_ff_from >= kBootMax) end_boot_ff("its limit");
+      }
+      if (!boot_ff && boot_rearm_until) {
+        if (nds.frame_count > boot_rearm_until || menu_over_live || paused || net_live) { boot_rearm_until = 0; boot_rearm_armed = false; }
+        else if (new_press) boot_rearm_armed = true;
+      }
+    }
     bool fast = ff_toggle || input.fast_forward_held();
+    fast = fast || boot_ff;
     if (net_live && fast) {
       static bool said = false;
       if (!said) { said = true; std::fprintf(stderr, "fast forward: not during a network session\n"); }
@@ -5415,6 +5461,31 @@ sdl_ready:
       cheevos_menu_follow();
     }
 #endif
+    // Boot fast-forward: quiet once few pixels have changed between drawn frames for kBootStill frames.
+    // Never wholly still: the DS menu's clock ticks and the DSi's "touch the screen" line fades in and
+    // out, so a few percent may change; a logo or a fade moves far more. The frame's own words (3D not
+    // merged in: only how much changed matters here).
+    if (boot_ff || boot_rearm_armed) {
+      if (present && (scaled || at_src)) { end_boot_ff("a picture it cannot see (scanline scaling)"); boot_rearm_until = 0; boot_rearm_armed = false; }
+      else if (fb_current) {
+        u32 changed = 0;
+        for (int s = 0; s < 2; ++s) {
+          const u32* p = nds.gpu.framebuffer(s);
+          u32* q = boot_ff_prev.data() + s * 256 * 192;
+          for (int i = 0; i < 256 * 192; ++i) { changed += p[i] != q[i]; q[i] = p[i]; }
+        }
+        static const bool log_boot = std::getenv("DS_BOOT_FAST_LOG") != nullptr;
+        if (log_boot) std::fprintf(stderr, "boot fast: frame %llu, %u pixels changed\n", static_cast<unsigned long long>(nds.frame_count - boot_ff_from), changed);
+        if (!boot_ff) {   // armed: the press's screen change starts the second fast-forward
+          if (changed >= kBootTransitionPixels) {
+            boot_rearm_until = 0; boot_rearm_armed = false;
+            boot_ff = true; boot_ff_from = nds.frame_count; boot_ff_drawn = 0; boot_ff_t0 = boot_seconds();
+            std::fprintf(stderr, "boot: fast again, through the press's change\n");
+          }
+        } else if (changed > kBootQuietPixels || !boot_ff_drawn) boot_ff_drawn = nds.frame_count;
+        else if (nds.frame_count - boot_ff_drawn >= kBootStill) end_boot_ff("a quiet picture");
+      }
+    }
     toast_step();
 
     if (!gpu3d_note.empty()) {
