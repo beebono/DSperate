@@ -57,9 +57,9 @@ bool PowerKey::open() {
     const int fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) continue;
     unsigned long keys[(KEY_MAX + 8 * sizeof(long)) / (8 * sizeof(long))] = {};
-    // KEY_POWER, and not a keyboard (KEY_A) or a pad (BTN_SOUTH): those have their own uses for it.
+    // KEY_POWER, and not a keyboard (KEY_A) or a pad (BTN_GAMEPAD, the south face button: headers before Linux 4.x have no BTN_SOUTH): those have their own uses for it.
     if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys) >= 0 && has_bit(keys, KEY_POWER) && !has_bit(keys, KEY_A) &&
-        !has_bit(keys, BTN_SOUTH)) {
+        !has_bit(keys, BTN_GAMEPAD)) {
       char name[64] = "?";
       ioctl(fd, EVIOCGNAME(sizeof name), name);
       fd_ = fd;
