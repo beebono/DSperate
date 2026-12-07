@@ -3319,7 +3319,7 @@ sdl_ready:
   // emu.boot_fast: a console's own menu boot (no game named) fast-forwards, silent, through the
   // console's logo and loading until the player presses or touches something, or its picture has
   // been still for kBootStill frames (the menu, or Health and Safety, waiting), at most kBootMax.
-  const std::string boot_fast_cfg = cfg.str("emu.boot_fast", "auto");
+  const std::string boot_fast_cfg = cfg.str("emu.boot_fast", "off");
   bool boot_ff = boot_firmware && !record && !replay &&
                  (boot_fast_cfg == "on" || (boot_fast_cfg == "auto" && g_supervised));
   constexpr u64 kBootStill = 120, kBootMax = 1800;

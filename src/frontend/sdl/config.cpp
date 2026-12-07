@@ -554,11 +554,11 @@ R"(# DSperate settings. Command-line flags override this file. Two files next
 # ff_speed = 0                  # fast forward runs at least this many times real time (a floor,
                                 # not a multiple of the limiter); 0 = unlimited whatever the limiter says
 # ff_skip = 3                   # while fast-forwarding, present one frame in ff_skip+1
-# boot_fast = auto              # a console's own menu boot (no game named) fast-forwards, silent,
+# boot_fast = off               # a console's own menu boot (no game named) fast-forwards, silent,
                                 # through its logo until a button or the touch screen is pressed or
-                                # the picture has been still for two seconds of console time (the
-                                # menu, or Health and Safety, waiting). auto: only under OSperate's
-                                # supervisor | on | off
+                                # the picture has been nearly still for two seconds of console time
+                                # (the menu, or Health and Safety, waiting) | on | auto: only under
+                                # OSperate's supervisor
 # frameskip = 0                 # skip drawing up to N frames in a row (0 = off). The game runs
                                 # exactly as usual, only the drawing is skipped. A frame the game
                                 # display-captures is always drawn: it reads those pixels back
