@@ -20,6 +20,7 @@ using B = ds::io::Io::Button;
 
 namespace {
 u32 press(B b) { return 1u << b; }
+void dump_page(const Menu& m, const char* name);
 
 // Every row of the root page, in order, so the switch and the labels cannot
 // drift apart silently.
@@ -301,22 +302,20 @@ void test_sign_in_collects_both_fields() {
   to_row(m, kCheevosVisibleRow);
   m.input(press(B::BTN_A));                 // no set loaded, so the account page
   m.input(press(B::BTN_A));                 // SIGN IN -> the username editor
-  // One character is enough: the editor starts on a space, and UP steps the
-  // character, which the TextEdit tests already cover.
-  m.input(press(B::BTN_UP));
-  m.input(press(B::BTN_A));                 // accept the username
-  m.input(press(B::BTN_UP));
-  m.input(press(B::BTN_A));                 // accept the password
+  // One character is enough: A types the key the keyboard opens on, START accepts.
+  m.input(press(B::BTN_A));
+  m.input(press(B::BTN_START));             // accept the username
+  m.input(press(B::BTN_RIGHT));
+  m.input(press(B::BTN_A));
+  m.input(press(B::BTN_START));             // accept the password
   CHECK(host.sign_ins.size() == 1);
-  CHECK(!host.sign_ins[0].first.empty());
-  CHECK(!host.sign_ins[0].second.empty());
+  CHECK(host.sign_ins[0].first == "q");
+  CHECK(host.sign_ins[0].second == "w");
 }
 
-// A slot the cursor moved past without a character being chosen is still a
-// space in the buffer. For a credential that is not a space the player wants
-// -- neither field may contain one -- so it must not be submitted: it would
-// only produce a sign-in failure with no visible cause.
-void test_sign_in_drops_skipped_slots() {
+// Neither credential may contain a space, so the keyboard does not type one into them: it would only
+// produce a sign-in failure with no visible cause. The symbol layer's unused keys type nothing either.
+void test_sign_in_takes_no_spaces() {
   FakeCheevos host;
   Menu m;
   m.set_cheevos_host(&host);
@@ -324,28 +323,20 @@ void test_sign_in_drops_skipped_slots() {
   to_row(m, kCheevosVisibleRow);
   m.input(press(B::BTN_A));                 // account page
   m.input(press(B::BTN_A));                 // SIGN IN -> username
-
-  // Choose a character, skip two slots, choose another.
   const auto typed_with_a_gap = [&] {
-    m.input(press(B::BTN_UP));
-    m.input(press(B::BTN_RIGHT));
-    m.input(press(B::BTN_RIGHT));
-    m.input(press(B::BTN_RIGHT));
-    m.input(press(B::BTN_UP));
     m.input(press(B::BTN_A));
+    m.input(press(B::BTN_X));               // the space key
+    m.input(press(B::BTN_R)); m.input(press(B::BTN_DOWN)); m.input(press(B::BTN_DOWN)); m.input(press(B::BTN_LEFT));
+    m.input(press(B::BTN_A));               // an unused key on the symbol layer
+    m.input(press(B::BTN_R)); m.input(press(B::BTN_UP)); m.input(press(B::BTN_UP)); m.input(press(B::BTN_RIGHT));
+    m.input(press(B::BTN_A));
+    m.input(press(B::BTN_START));
   };
   typed_with_a_gap();                       // username
   typed_with_a_gap();                       // password
-
   CHECK(host.sign_ins.size() == 1);
-  const std::string& user = host.sign_ins[0].first;
-  const std::string& pass = host.sign_ins[0].second;
-  CHECK(user.find(' ') == std::string::npos);
-  CHECK(pass.find(' ') == std::string::npos);
-  // Two characters were chosen in each, and the gap is gone rather than
-  // padded: the length is the proof.
-  CHECK(user.size() == 2);
-  CHECK(pass.size() == 2);
+  CHECK(host.sign_ins[0].first == "qq");
+  CHECK(host.sign_ins[0].second == "qq");
 }
 
 // Abandoning the username prompt must not leave a half-finished sign-in behind
@@ -358,9 +349,15 @@ void test_cancelling_sign_in_sends_nothing() {
   to_row(m, kCheevosVisibleRow);
   m.input(press(B::BTN_A));                 // account page
   m.input(press(B::BTN_A));                 // SIGN IN
-  m.input(press(B::BTN_UP));
+  m.input(press(B::BTN_A));                 // a character typed
   m.input(press(B::BTN_B));                 // abandon
   CHECK(host.sign_ins.empty());
+  // ... and a sign-in started afresh asks for the username again, not the password.
+  m.input(press(B::BTN_A));
+  m.input(press(B::BTN_A)); m.input(press(B::BTN_START));
+  CHECK(host.sign_ins.empty());
+  m.input(press(B::BTN_A)); m.input(press(B::BTN_START));
+  CHECK(host.sign_ins.size() == 1);
 }
 
 void test_sign_out_is_offered_when_signed_in() {
@@ -1681,21 +1678,30 @@ void test_text_editor() {
   m.input(press(B::BTN_A));
   m.input(press(B::BTN_A));                                    // the nickname editor
   CHECK(h.writes.empty());                                     // opening writes nothing
-  m.input(press(B::BTN_UP));                                   // A -> B
+  m.input(press(B::BTN_A));                                    // the field was all capitals, so the keyboard is: Q
   m.input(press(B::BTN_B));                                    // abandon
   CHECK(h.kv["user.nickname"] == "AB");                        // ... and nothing was kept
-  m.input(press(B::BTN_A));                                    // open it again
-  m.input(press(B::BTN_UP));                                   // A -> B
-  m.input(press(B::BTN_A));                                    // commit
-  CHECK(h.kv["user.nickname"] == "BB");
-  // The cursor moves along the field and past its end, up to the length the
-  // firmware keeps; the table wraps rather than running off its end.
+  m.input(press(B::BTN_A));                                    // open it again: the name is there to go on from
+  m.input(press(B::BTN_Y));                                    // B deleted
+  m.input(press(B::BTN_A));                                    // Q
+  m.input(press(B::BTN_L)); m.input(press(B::BTN_A));          // q
+  m.input(press(B::BTN_X));                                    // a space inside a name is kept
+  m.input(press(B::BTN_R)); m.input(press(B::BTN_UP)); m.input(press(B::BTN_A));   // !
+  m.input(press(B::BTN_X));                                    // one at the end is not
+  dump_page(m, "nickname-keyboard");
+  m.input(press(B::BTN_START));                                // commit
+  CHECK(h.kv["user.nickname"] == "AQq !");
+  // Never past the length the firmware keeps, whatever is pressed.
   m.input(press(B::BTN_A));
-  for (int i = 0; i < 40; ++i) m.input(press(B::BTN_RIGHT));
-  for (int i = 0; i < 40; ++i) m.input(press(B::BTN_UP));
-  for (int i = 0; i < 8; ++i) m.input(press(B::BTN_L));        // round every table and back
+  for (int i = 0; i < 40; ++i) m.input(press(B::BTN_A));
+  for (int i = 0; i < 8; ++i) m.input(press(B::BTN_L));
+  m.input(press(B::BTN_START));
+  CHECK(h.kv["user.nickname"].size() == 10);
+  // An emptied field is written empty (the host puts its default back).
   m.input(press(B::BTN_A));
-  CHECK(h.kv["user.nickname"].size() <= 10);                   // never past the field
+  for (int i = 0; i < 12; ++i) m.input(press(B::BTN_Y));
+  m.input(press(B::BTN_START));
+  CHECK(h.kv["user.nickname"].empty());
 }
 
 // The DS Options page is editable either way: with a generated firmware the
@@ -1849,7 +1855,7 @@ int main() {
   test_cheevos_row_hidden_without_a_host();
   test_achievements_row_opens_the_account_page();
   test_sign_in_collects_both_fields();
-  test_sign_in_drops_skipped_slots();
+  test_sign_in_takes_no_spaces();
   test_cancelling_sign_in_sends_nothing();
   test_sign_out_is_offered_when_signed_in();
   test_account_switches_toggle();

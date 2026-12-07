@@ -243,7 +243,7 @@ private:
   // A page stack rather than a flat state, so B pops wherever pressed. Games
   // is pushed onto an empty stack, since it has nothing behind it and B does
   // not leave it.
-  enum class Page : u8 { Root, Slot, Cheats, Games, Options, Emulation, VisualFx, Layout, Controls, Analog, DsOptions, TextEdit, Cheevos, CheevosAccount, Wifi, Keyboard };
+  enum class Page : u8 { Root, Slot, Cheats, Games, Options, Emulation, VisualFx, Layout, Controls, Analog, DsOptions, Cheevos, CheevosAccount, Wifi, Keyboard };
   static constexpr int kMaxDepth = 6;
   Page stack_[kMaxDepth] = {Page::Root};
   int  depth_ = 1;
@@ -338,8 +338,8 @@ private:
   mutable int wifi_top_ = 0;
   u32  wifi_rev_ = 0;
   std::string wifi_note_;          // why A did nothing on the selected network
-  WifiHost::Network wifi_pick_;    // the network the keyboard's passphrase is for
-  // The passphrase keyboard: a grid walked with the pad, three layers (lower case, capitals, symbols).
+  WifiHost::Network wifi_pick_;    // the network the passphrase being typed is for
+  // The keyboard: a grid walked with the pad, three layers (lower case, capitals, symbols).
   std::string kb_text_;
   int  kb_row_ = 0, kb_col_ = 0, kb_layer_ = 0;
   void move_wifi_row(int delta);
@@ -354,20 +354,16 @@ private:
   Result handle_options(u32 presses);
   Result handle_settings(u32 presses);
   Result handle_controls(u32 presses);
-  void draw_text_edit(const Canvas& d) const;
   bool listen_shown_ = false;   // the Controls page last drew the listening prompt
-  Result handle_text_edit(u32 presses);
-  // Character editor for the two free-text [user] fields: no keyboard, so a
-  // character is chosen by cycling (up/down walk the table, shoulders change
-  // table, left/right move along the field).
-  void open_text_edit();
-  // Label kept with the buffer, not looked up at draw time (TextEdit is on
-  // top by then). Destination lets one editor serve Setting and both
-  // CheevosUser/CheevosPassword prompts; CheevosPassword also hides its input.
-  enum class EditDest : u8 { Setting, CheevosUser, CheevosPassword };
-  std::string edit_key_, edit_label_, edit_buf_;
-  int  edit_pos_ = 0, edit_table_ = 0, edit_max_ = 0;
+  // Typed text goes through the keyboard page, whatever it is for: a setting's free text (the two [user]
+  // fields), the RetroAchievements credentials, a Wi-Fi passphrase. The title is kept with the text, not
+  // looked up at draw time (the keyboard is on top by then). CheevosPassword also hides what was typed.
+  enum class EditDest : u8 { Setting, CheevosUser, CheevosPassword, WifiPassphrase };
+  std::string edit_key_, edit_label_;
+  int  edit_max_ = 0;
   EditDest edit_dest_ = EditDest::Setting;
+  void open_keyboard(EditDest dest, const std::string& title, const std::string& text, int max);
+  void open_text_edit();
   void open_credential_edit(EditDest dest);
   std::string pending_user_;   // held between the two prompts; password goes
                                // straight to sign_in, never stored

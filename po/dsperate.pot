@@ -14,7 +14,7 @@ msgctxt "language name"
 msgid "ENGLISH"
 msgstr ""
 
-#: src/frontend/sdl/input.cpp:112 src/frontend/sdl/menu.cpp:293
+#: src/frontend/sdl/input.cpp:112 src/frontend/sdl/menu.cpp:294
 msgid "QUIT"
 msgstr ""
 
@@ -30,11 +30,11 @@ msgstr ""
 msgid "FF TOGGLE"
 msgstr ""
 
-#: src/frontend/sdl/input.cpp:114 src/frontend/sdl/menu.cpp:283
+#: src/frontend/sdl/input.cpp:114 src/frontend/sdl/menu.cpp:284
 msgid "SAVE STATE"
 msgstr ""
 
-#: src/frontend/sdl/input.cpp:114 src/frontend/sdl/menu.cpp:284
+#: src/frontend/sdl/input.cpp:114 src/frontend/sdl/menu.cpp:285
 msgid "LOAD STATE"
 msgstr ""
 
@@ -755,39 +755,39 @@ msgstr ""
 msgid "COULD NOT BE SAVED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:286
+#: src/frontend/sdl/menu.cpp:287
 msgid "CHEATS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:287 src/frontend/sdl/menu.cpp:1275 src/frontend/sdl/menu.cpp:1275
+#: src/frontend/sdl/menu.cpp:288 src/frontend/sdl/menu.cpp:1275 src/frontend/sdl/menu.cpp:1275
 msgid "OPTIONS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:288 src/frontend/sdl/menu.cpp:961
+#: src/frontend/sdl/menu.cpp:289 src/frontend/sdl/menu.cpp:961
 msgid "ACHIEVEMENTS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:289
+#: src/frontend/sdl/menu.cpp:290
 msgid "RESUME"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:290
+#: src/frontend/sdl/menu.cpp:291
 msgid "RESET"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:291
+#: src/frontend/sdl/menu.cpp:292
 msgid "POWER CYCLE"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:292
+#: src/frontend/sdl/menu.cpp:293
 msgid "SWAP TO DSi"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:378
+#: src/frontend/sdl/menu.cpp:379
 msgid "SWAP TO DS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:379
+#: src/frontend/sdl/menu.cpp:380
 msgid "POWER OFF"
 msgstr ""
 
@@ -971,136 +971,126 @@ msgstr ""
 msgid "L/R SWAP COLUMN"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1514 src/frontend/sdl/menu.cpp:1792
-msgid "CAPITALS"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1514 src/frontend/sdl/menu.cpp:1792
-msgid "LOWERCASE"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1514
-msgid "NUM+SYM"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1547
-msgid "RA USERNAME"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1547
-msgid "RA PASSWORD"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1631
-msgid "UP/DOWN LETTER   L/R TABLE"
-msgstr ""
-
-#. {1} and {2} are face-button icons; keep each beside the word it labels.
-#. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1633
-msgid "{1} DONE   {2} CANCEL"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1712
+#: src/frontend/sdl/menu.cpp:1541
 msgid "SIGN-IN NETWORKS (802.1X) ARE NOT SUPPORTED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1725
+#. {1}, {2}... are filled in by the program; keep each one, in any order.
+#: src/frontend/sdl/menu.cpp:1543
+msgid "PASSPHRASE FOR {1}"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1552
 msgid "OPEN"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1730
+#: src/frontend/sdl/menu.cpp:1557
 msgid "WI-FI"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1750
+#: src/frontend/sdl/menu.cpp:1577
 msgid "NO NETWORKS FOUND"
 msgstr ""
 
 #. {1}, {2} and {3} are face-button icons; keep each beside the word it labels.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1779
+#: src/frontend/sdl/menu.cpp:1606
 msgid "{1} BACK"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1780
+#: src/frontend/sdl/menu.cpp:1607
 msgid "{1} JOIN   {2} SCAN AGAIN   {3} BACK"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1792
+#: src/frontend/sdl/menu.cpp:1619
+msgid "LOWERCASE"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1619
+msgid "CAPITALS"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1619
 msgid "SYMBOLS"
 msgstr ""
 
-#. {1}..{3} are face-button icons; keep each beside the word it labels.
+#: src/frontend/sdl/menu.cpp:1648
+msgid "RA USERNAME"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1648
+msgid "RA PASSWORD"
+msgstr ""
+
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1830
+#: src/frontend/sdl/menu.cpp:1711
 msgid "{1} TYPE   {2} DELETE   {3} SPACE"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1831
-msgid "L CAPITALS   R SYMBOLS   START JOIN   {1} BACK"
+#: src/frontend/sdl/menu.cpp:1712
+msgid "{1} TYPE   {2} DELETE"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1832
-msgid "PASSPHRASE FOR {1}"
+#: src/frontend/sdl/menu.cpp:1713
+msgid "L CAPITALS   R SYMBOLS   START DONE   {1} CANCEL"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1879
+#: src/frontend/sdl/menu.cpp:1763
 msgid "SLOT < {1} >"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1920
+#: src/frontend/sdl/menu.cpp:1803
 msgid "DELETE STATE"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1920
+#: src/frontend/sdl/menu.cpp:1803
 msgid "STATE SLOT"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1920
+#: src/frontend/sdl/menu.cpp:1803
 msgid "MENU"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1920
+#: src/frontend/sdl/menu.cpp:1803
 msgid "PAUSED"
 msgstr ""
 
 #. {1} is a face-button icon.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1924
+#: src/frontend/sdl/menu.cpp:1807
 msgid "{1} DONE"
 msgstr ""
 
 #. {1} is a face-button icon.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1924
+#: src/frontend/sdl/menu.cpp:1807
 msgid "{1} DELETE"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1940
+#: src/frontend/sdl/menu.cpp:1823
 msgid "SURE?"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1940
+#: src/frontend/sdl/menu.cpp:1823
 msgid "USED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1940
+#: src/frontend/sdl/menu.cpp:1823
 msgid "EMPTY"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1941
+#: src/frontend/sdl/menu.cpp:1824
 msgid "AUTO {1}"
 msgstr ""
 
 #. a state slot's row: {1} is its number, {2} USED, EMPTY or SURE?.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1943
+#: src/frontend/sdl/menu.cpp:1826
 msgid "{1} {2}"
 msgstr ""
 
