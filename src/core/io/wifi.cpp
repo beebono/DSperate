@@ -26,6 +26,7 @@ constexpr u8 kMpReplyMac[6] = {0x03, 0x09, 0xBF, 0x00, 0x00, 0x10};
 constexpr u8 kMpAckMac[6]   = {0x03, 0x09, 0xBF, 0x00, 0x00, 0x03};
 constexpr u8 kApMac[6]      = {0x00, 0xF0, 0x77, 0x77, 0x77, 0x77};
 constexpr u8 kApChannel     = 6;
+constexpr char kUsbConnectorSsid[] = "NWCUSBAP";
 
 inline bool mac_equal(const u8* a, const u8* b) { return std::memcmp(a, b, 6) == 0; }
 inline bool mac_broadcast(const u8* a) { static const u8 ff[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}; return mac_equal(a, ff); }
@@ -44,6 +45,10 @@ FILE* wifi_trace_file() {
 bool wifi_trace_time() { static const bool on = std::getenv("DS_WIFI_TRACE_TIME") != nullptr; return on; }   // DS_WIFI_TRACE_TIME: add the us timer
 bool wifi_log_enabled() { static const bool on = std::getenv("DS_WIFI_LOG") != nullptr; return on; }
 #define WIFI_LOG(...) do { if (wifi_log_enabled()) std::fprintf(stderr, "[wifi] " __VA_ARGS__); } while (0)
+// DS_FW_LOG: beside the firmware transfers (io.cpp), what the console does on the air that tells a search for access
+// points from a connection: channel hops, probe requests, authentication and association with the built-in AP.
+bool wifi_ev_enabled() { static const bool on = std::getenv("DS_FW_LOG") != nullptr; return on; }
+#define WIFI_EV(nds, fmt, ...) do { if (wifi_ev_enabled()) std::fprintf(stderr, "[fw] air: " fmt " (frame %llu)\n", ##__VA_ARGS__, (unsigned long long)(nds).frame_count); } while (0)
 } // namespace
 
 u16  Wifi::ram16(u32 a) const { return ld16(&ram_[a & 0x1FFE]); }
@@ -891,12 +896,14 @@ bool Wifi::check_rx(int type) {   // 0 = regular, 1 = MP replies, 2 = MP host fr
 // ---- RF ----------------------------------------------------------------------
 void Wifi::change_channel() {
   const u32 v1 = rf_[rf_channel_index_[0] & 0x3F], v2 = rf_[rf_channel_index_[1] & 0x3F];
+  const int was = cur_channel_;
   cur_channel_ = 0;
   for (int i = 0; i < 14; ++i) {
     if (v1 == rf_channel_data_[i * 2] && v2 == rf_channel_data_[i * 2 + 1]) { cur_channel_ = i + 1; break; }
   }
   if (cur_channel_ > 0) WIFI_LOG("channel %d\n", cur_channel_);
   else WIFI_LOG("invalid channel values %05X:%05X\n", v1, v2);
+  if (cur_channel_ > 0 && cur_channel_ != was) WIFI_EV(nds_, "channel %d", cur_channel_);
 }
 void Wifi::rf_transfer_type2() {
   const u32 id = (reg(W_RFData2) >> 2) & 0x1F;
@@ -1159,7 +1166,7 @@ int Wifi::ap_handle_management(const u8* data, int len) {
     if (!mac_equal(&data[16], kApMac)) return 0;
     if (ap_.client_status != 1) { WIFI_LOG("AP: assoc request without auth\n"); return 0; }
     ap_.client_status = 2;
-    WIFI_LOG("AP: client associated\n");
+    WIFI_LOG("AP: client associated\n"); WIFI_EV(nds_, "associated");
     w.u16_(0x0010); w.u16_(0x0000);
     w.mac(&data[10]); w.mac(kApMac); w.mac(kApMac);
     seqno();
@@ -1176,7 +1183,11 @@ int Wifi::ap_handle_management(const u8* data, int len) {
     if (len >= 26 && data[24] == 0x00) {
       const int n = data[25];
       if (n > 0 && n <= 32 && 26 + n <= len) ssid.assign(reinterpret_cast<const char*>(&data[26]), static_cast<size_t>(n));
+      WIFI_EV(nds_, "probe request on channel %d for %s%s", cur_channel_, n ? "SSID " : "any SSID", n ? ssid.c_str() : "");
     }
+    // The USB Connector's own network: answering as it (as for any other name) made the settings find a
+    // connector that then fails its connection test. Nothing answers, as with no connector in range.
+    if (std::strcmp(ssid.c_str(), kUsbConnectorSsid) == 0) { ++usb_connector_probes_; return 0; }   // c_str: the name may come padded with zeros
     w.u16_(0x0050); w.u16_(0x0000);
     w.mac(&data[10]); w.mac(kApMac); w.mac(kApMac);
     seqno();
@@ -1192,7 +1203,7 @@ int Wifi::ap_handle_management(const u8* data, int len) {
   case 0xA: {   // deassoc
     if (!mac_equal(&data[16], kApMac)) return 0;
     ap_.client_status = 1;
-    WIFI_LOG("AP: client deassociated\n");
+    WIFI_LOG("AP: client deassociated\n"); WIFI_EV(nds_, "deassociated");
     w.u16_(0x00A0); w.u16_(0x0000);
     w.mac(&data[10]); w.mac(kApMac); w.mac(kApMac);
     seqno();
@@ -1203,7 +1214,7 @@ int Wifi::ap_handle_management(const u8* data, int len) {
   case 0xB: {   // auth
     if (!mac_equal(&data[16], kApMac)) return 0;
     ap_.client_status = 1;
-    WIFI_LOG("AP: client authenticated\n");
+    WIFI_LOG("AP: client authenticated\n"); WIFI_EV(nds_, "authenticated");
     w.u16_(0x00B0); w.u16_(0x0000);
     w.mac(&data[10]); w.mac(kApMac); w.mac(kApMac);
     seqno();

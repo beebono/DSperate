@@ -97,6 +97,7 @@ using ds::i18n::trf;
 #include <fstream>
 #include <functional>
 #include <optional>
+#include <mutex>
 #include <thread>
 #include <atomic>
 #include <ctime>
@@ -1464,7 +1465,9 @@ int  g_control = -1;    // OSPERATE_CONTROL: DSperate's end of the supervisor's 
 // Asks the supervisor to put the handheld to sleep (contract: control socket). Woken, or woken with the
 // battery too low to go on (OSperate's sleep checks it on a timed wake every few hours), or not asleep at all.
 enum class Suspend { Woke, BatteryLow, Failed };
+std::mutex g_control_mu;   // one request and its reply at a time: the Wi-Fi page asks from a worker thread
 Suspend request_suspend() {
+  std::lock_guard<std::mutex> lock(g_control_mu);
   if (g_control < 0 || send(g_control, "suspend", 7, MSG_NOSIGNAL) != 7) return Suspend::Failed;
   pollfd p{g_control, POLLIN, 0};
   if (poll(&p, 1, 60000) <= 0) return Suspend::Failed;   // monotonic: the time asleep does not count
@@ -1474,6 +1477,147 @@ Suspend request_suspend() {
   if (n == 11 && std::memcmp(reply, "battery-low", 11) == 0) return Suspend::BatteryLow;
   return Suspend::Failed;
 }
+
+// Any other request (contract: control socket); empty when the supervisor did not answer in time.
+std::string control_request(const std::string& req, int timeout_ms) {
+  std::lock_guard<std::mutex> lock(g_control_mu);
+  if (g_control < 0 || send(g_control, req.data(), req.size(), MSG_NOSIGNAL) != static_cast<ssize_t>(req.size())) return std::string();
+  pollfd p{g_control, POLLIN, 0};
+  if (poll(&p, 1, timeout_ms) <= 0) return std::string();
+  std::string reply(16384, '\0');
+  const ssize_t n = recv(g_control, reply.data(), reply.size(), 0);
+  reply.resize(n > 0 ? static_cast<size_t>(n) : 0);
+  return reply;
+}
+
+// The Wi-Fi page's host under OSperate: the supervisor's wifi-scan, wifi-join and wifi-status requests,
+// each of which takes seconds, on a worker thread. The menu sees a state and a revision that moves.
+struct WifiMenuHost final : ds::sdl::WifiHost {
+  // How the last request went; put into words on the menu's thread (status()).
+  enum class Note : u8 { None, Connected, NotConnected, Scanning, Joining, WrongPassphrase, BadPassphrase, NoAnswer, NoAddress, NoRadio, Unavailable };
+  mutable std::mutex mu;
+  std::thread worker;
+  std::atomic<u32> rev{0};
+  State st = State::Idle;
+  Note note = Note::None;
+  std::string who, address;   // the network the note is about, and the handheld's address on it
+  std::vector<Network> nets;
+
+  ~WifiMenuHost() override { if (worker.joinable()) worker.join(); }
+
+  static std::vector<std::string> split(const std::string& s, char sep) {
+    std::vector<std::string> out;
+    size_t at = 0;
+    for (;;) {
+      const size_t e = s.find(sep, at);
+      out.push_back(s.substr(at, e == std::string::npos ? e : e - at));
+      if (e == std::string::npos) return out;
+      at = e + 1;
+    }
+  }
+  // An SSID as the supervisor writes it (wpa_cli's escapes) into what the screen shows.
+  static std::string display_name(const std::string& ssid) {
+    std::string out;
+    for (size_t i = 0; i < ssid.size(); ++i) {
+      if (ssid[i] != '\\' || i + 1 >= ssid.size()) { out += ssid[i]; continue; }
+      const char e = ssid[++i];
+      if (e == 'x' && i + 2 < ssid.size() && std::isxdigit(static_cast<unsigned char>(ssid[i + 1])) && std::isxdigit(static_cast<unsigned char>(ssid[i + 2]))) {
+        out += static_cast<char>(std::stoi(ssid.substr(i + 1, 2), nullptr, 16));
+        i += 2;
+      } else if (e == '\\' || e == '"') out += e;
+      else out += ' ';   // \n, \r, \t, \e: nothing to draw
+    }
+    return out;
+  }
+  bool available() {   // false: this supervisor has no Wi-Fi requests
+    const std::string r = control_request("wifi-status", 5000);
+    return !r.empty() && r != "unknown";
+  }
+  void set(State s, Note n) { st = s; note = n; ++rev; }
+  // What is connected now, read after a scan so the page opens saying where the handheld already is.
+  void read_status() {
+    const std::vector<std::string> f = split(control_request("wifi-status", 5000), '\t');
+    std::lock_guard<std::mutex> lock(mu);
+    if (f[0] == "connected" && f.size() >= 3) { who = display_name(f[1]); address = f[2]; set(State::Idle, Note::Connected); }
+    else set(State::Idle, f[0] == "off" ? Note::NotConnected : Note::Unavailable);
+  }
+
+  State state() const override { std::lock_guard<std::mutex> lock(mu); return st; }
+  u32 revision() const override { return rev.load(); }
+  int count() const override { std::lock_guard<std::mutex> lock(mu); return static_cast<int>(nets.size()); }
+  Network network(int i) const override {
+    std::lock_guard<std::mutex> lock(mu);
+    return i >= 0 && i < static_cast<int>(nets.size()) ? nets[static_cast<size_t>(i)] : Network{};
+  }
+  std::string status() const override {
+    std::lock_guard<std::mutex> lock(mu);
+    switch (note) {
+    case Note::Connected:       return trf("CONNECTED TO {1}  {2}", {who, address});
+    case Note::NotConnected:    return tr("NOT CONNECTED");
+    case Note::Scanning:        return tr("LOOKING FOR NETWORKS...");
+    case Note::Joining:         return trf("JOINING {1}...", {who});
+    case Note::WrongPassphrase: return trf("{1} DID NOT ACCEPT THE PASSPHRASE", {who});
+    case Note::BadPassphrase:   return tr("A PASSPHRASE IS 8 TO 63 CHARACTERS");
+    case Note::NoAnswer:        return trf("NO ANSWER FROM {1}", {who});
+    case Note::NoAddress:       return trf("JOINED {1}, BUT IT GAVE NO ADDRESS", {who});
+    case Note::NoRadio:         return tr("THE WI-FI RADIO DID NOT START");
+    case Note::Unavailable:     return tr("WI-FI IS NOT AVAILABLE");
+    case Note::None:            break;
+    }
+    return std::string();
+  }
+  void scan() override {
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      if (st != State::Idle) return;
+      set(State::Scanning, Note::Scanning);
+    }
+    if (worker.joinable()) worker.join();
+    worker = std::thread([this] {
+      const std::vector<std::string> lines = split(control_request("wifi-scan", 30000), '\n');
+      std::vector<Network> found;
+      for (size_t i = 1; i < lines.size(); ++i) {
+        const std::vector<std::string> f = split(lines[i], '\t');
+        if (f.size() < 3 || f[2].empty()) continue;
+        Network n;
+        n.signal = std::atoi(f[0].c_str());
+        n.security = f[1];
+        n.ssid = f[2];
+        n.name = display_name(f[2]);
+        found.push_back(std::move(n));
+      }
+      const std::vector<std::string> head = split(lines[0], '\t');
+      if (head[0] != "ok") {
+        std::lock_guard<std::mutex> lock(mu);
+        nets.clear();
+        set(State::Idle, head.size() > 1 && head[1] == "radio" ? Note::NoRadio : Note::Unavailable);
+        return;
+      }
+      { std::lock_guard<std::mutex> lock(mu); nets = std::move(found); }
+      read_status();
+    });
+  }
+  void join(const Network& n, const std::string& passphrase) override {
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      if (st != State::Idle) return;
+      who = n.name;
+      set(State::Joining, Note::Joining);
+    }
+    if (worker.joinable()) worker.join();
+    // The request holds the passphrase: it is the thread's own copy, wiped once sent.
+    worker = std::thread([this, req = "wifi-join\n" + n.ssid + "\n" + passphrase + "\n" + n.security]() mutable {
+      const std::vector<std::string> f = split(control_request(req, 90000), '\t');
+      req.assign(req.size(), ' ');
+      const std::string why = f.size() > 1 ? f[1] : std::string();
+      std::lock_guard<std::mutex> lock(mu);
+      if (f[0] == "joined") { address = why; set(State::Idle, Note::Connected); }
+      else if (f[0] != "failed") set(State::Idle, Note::Unavailable);
+      else set(State::Idle, why == "auth" ? Note::WrongPassphrase : why == "passphrase" ? Note::BadPassphrase : why == "dhcp" ? Note::NoAddress
+                            : why == "radio" ? Note::NoRadio : Note::NoAnswer);
+    });
+  }
+};
 
 // The command line the supervisor starts next (contract: one argument a line, no argv[0]).
 bool write_next_command(const std::vector<std::string>& args) {
@@ -3182,6 +3326,19 @@ sdl_ready:
   nds.dsi_loader_watch = launcher && nds.dsi;
   if (launcher) VLOG("launcher: %zu games in %s\n", games.size(), cfg.str("paths.games").c_str());
   bool launching = false;       // the card's launch fade is on screen; the list is going up
+  // Under OSperate the console's "Nintendo Wi-Fi USB Connector" button is the way to the host's Wi-Fi: the
+  // settings then probe for the connector's network (Wifi::usb_connector_probes), which nothing else
+  // does, and the Wi-Fi page goes up. The search goes on behind the page, so only probes after three
+  // quiet seconds count as the button being pressed again.
+  WifiMenuHost wifi_menu;
+  bool wifi_setup = g_supervised && g_control >= 0 && !replay && !record;
+  bool wifi_checked = false;    // the supervisor has been asked whether it does Wi-Fi at all
+  bool wifi_pending = false;    // the page goes up at the next pause
+  u32  usb_probes_seen = nds.io.wifi.usb_connector_probes();
+  u64  usb_probe_frame = 0;
+  bool usb_probe_any = false;
+  constexpr u64 kUsbProbeQuietFrames = 180;
+  if (wifi_setup) menu.set_wifi_host(&wifi_menu);
   bool launch_latched = false;  // ... and it has already been raised once for this fade
   // DS Download Play boots through the same fade-to-white a card launch
   // uses. Tracks whether this console has been in a local-wireless exchange
@@ -5504,7 +5661,8 @@ sdl_ready:
     if (pause_pending && present) {
       pause_pending = false;
       // Raising the picker and the pause menu are the same stop.
-      if (launching) { launching = false; menu.open_games(); }
+      if (launching) { launching = false; wifi_pending = false; menu.open_games(); }
+      else if (wifi_pending) { wifi_pending = false; menu.open_wifi(); }
       else {
         menu.set_slot(state_slot);
         refresh_slots();
@@ -5546,6 +5704,24 @@ sdl_ready:
     }
     // Stop only once the fade is up, so the animation plays on the normal scaled path.
     if (launching) pause_pending = true;
+    if (wifi_setup) {
+      if (const u32 probes = nds.io.wifi.usb_connector_probes(); probes != usb_probes_seen) {
+        usb_probes_seen = probes;
+        const bool pressed = !usb_probe_any || frames - usb_probe_frame > kUsbProbeQuietFrames;
+        usb_probe_any = true;
+        usb_probe_frame = frames;
+        if (pressed && !net_live && !menu.open() && !pause_pending) {
+          if (!wifi_checked) { wifi_checked = true; wifi_setup = wifi_menu.available(); }
+          if (wifi_setup) {
+            std::fprintf(stderr, "wifi: the console is looking for a USB Connector (frame %llu); raising the Wi-Fi page\n", static_cast<unsigned long long>(frames));
+            wifi_pending = true;
+            pause_pending = true;
+          } else {
+            std::fprintf(stderr, "wifi: the supervisor has no Wi-Fi requests; the USB Connector search is left alone\n");
+          }
+        }
+      }
+    }
     const Uint64 t2 = SDL_GetPerformanceCounter();
     emu_ticks += t1 - t0;
     draw_ticks += t2 - t1;

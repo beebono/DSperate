@@ -7,6 +7,8 @@
 #include "check.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <string>
@@ -598,6 +600,106 @@ void test_slot_notice() {
   std::fill(fb.begin(), fb.end(), 0xDEADBEEF);
   m.draw(ds::sdl::Canvas{fb.data() + (w + 2) + 1, static_cast<ds::u32>(w + 2), w, h});
   CHECK(std::find(fb.begin(), fb.end(), kWarn) == fb.end());
+}
+
+// The Wi-Fi page: a stand-in host records what the menu asks of it.
+struct FakeWifi final : ds::sdl::WifiHost {
+  std::vector<Network> nets;
+  State st = State::Idle;
+  u32 rev = 0;
+  int scans = 0;
+  std::vector<std::pair<std::string, std::string>> joins;   // ssid, passphrase
+  State state() const override { return st; }
+  u32 revision() const override { return rev; }
+  std::string status() const override { return st == State::Scanning ? "SCANNING..." : "CONNECTED TO Home net  192.168.1.39"; }
+  int count() const override { return static_cast<int>(nets.size()); }
+  Network network(int i) const override { return nets[static_cast<size_t>(i)]; }
+  void scan() override { ++scans; }
+  void join(const Network& n, const std::string& pass) override { joins.emplace_back(n.ssid, pass); }
+};
+
+// DS_MENU_DUMP=DIR: the pages as PPM files, to look at.
+void dump_page(const Menu& m, const char* name) {
+  const char* dir = std::getenv("DS_MENU_DUMP");
+  if (!dir) return;
+  const int w = 1024, h = 768;
+  std::vector<u32> fb(static_cast<size_t>(w) * h, 0xFF204020);
+  m.draw(ds::sdl::Canvas{fb.data(), static_cast<u32>(w), w, h});
+  std::FILE* f = std::fopen((std::string(dir) + "/" + name + ".ppm").c_str(), "wb");
+  if (!f) return;
+  std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+  for (u32 px : fb) { const unsigned char rgb[3] = {static_cast<unsigned char>(px >> 16), static_cast<unsigned char>(px >> 8), static_cast<unsigned char>(px)}; std::fwrite(rgb, 1, 3, f); }
+  std::fclose(f);
+}
+
+void test_wifi_page() {
+  FakeWifi w;
+  w.nets = {{"Home net", "Home net", "wpa", -48}, {"Caf\\xc3\\xa9", "Caf\xC3\xA9", "open", -60}, {"Work", "Work", "eap", -70},
+            {"A network with a name as long as names get", "A network with a name as long as names get", "sae", -85}};
+  Menu m;
+  m.set_wifi_host(&w);
+  m.open_wifi();
+  CHECK(m.open() && w.scans == 1);                                  // opening looks for networks
+  dump_page(m, "wifi-list");
+  // A scan under way takes no input but B.
+  w.st = FakeWifi::State::Scanning;
+  CHECK(m.input(press(B::BTN_A)) == Menu::Result::None && w.joins.empty());
+  dump_page(m, "wifi-scanning");
+  w.st = FakeWifi::State::Idle;
+  // An open network joins at once, with no passphrase asked for.
+  m.input(press(B::BTN_DOWN));
+  CHECK(m.input(press(B::BTN_A)) == Menu::Result::None);
+  CHECK(w.joins.size() == 1 && w.joins[0].first == "Caf\\xc3\\xa9" && w.joins[0].second.empty());
+  // A sign-in network is refused where it stands.
+  m.input(press(B::BTN_DOWN));
+  m.input(press(B::BTN_A));
+  CHECK(w.joins.size() == 1);
+  dump_page(m, "wifi-refused");
+  m.input(press(B::BTN_Y));
+  CHECK(w.scans == 2);
+  // A secured one opens the keyboard: "q", capital "W", "1", a symbol, a space, one deleted; START joins.
+  m.input(press(B::BTN_UP)); m.input(press(B::BTN_UP));
+  m.input(press(B::BTN_A));
+  m.input(press(B::BTN_A));                                          // q (the keyboard opens on it)
+  m.input(press(B::BTN_L)); m.input(press(B::BTN_RIGHT)); m.input(press(B::BTN_A));   // W
+  m.input(press(B::BTN_L)); m.input(press(B::BTN_UP)); m.input(press(B::BTN_LEFT)); m.input(press(B::BTN_A));   // 1
+  m.input(press(B::BTN_R)); m.input(press(B::BTN_A));               // !
+  m.input(press(B::BTN_X));                                          // space
+  m.input(press(B::BTN_R)); m.input(press(B::BTN_A)); m.input(press(B::BTN_Y));       // 1, deleted
+  dump_page(m, "wifi-keyboard");
+  m.input(press(B::BTN_R)); dump_page(m, "wifi-symbols"); m.input(press(B::BTN_R));
+  CHECK(w.joins.size() == 1);
+  CHECK(m.input(press(B::BTN_START)) == Menu::Result::None);
+  CHECK(w.joins.size() == 2 && w.joins[1].first == "Home net" && w.joins[1].second == "qW1! ");
+  // B on the keyboard goes back to the list with nothing joined; B on the list leaves.
+  m.input(press(B::BTN_A));
+  m.input(press(B::BTN_A));
+  CHECK(m.input(press(B::BTN_B)) == Menu::Result::None && w.joins.size() == 2);
+  CHECK(m.input(press(B::BTN_B)) == Menu::Result::Resume);
+  // A list that shrinks under the selection (a new scan) keeps the selection on it.
+  m.open_wifi();
+  for (int i = 0; i < 3; ++i) m.input(press(B::BTN_DOWN));
+  w.nets.resize(1); ++w.rev;
+  m.update(0, 0, 16);
+  CHECK(m.dirty());
+  m.input(press(B::BTN_A));
+  m.input(press(B::BTN_A)); m.input(press(B::BTN_START));
+  CHECK(w.joins.size() == 3 && w.joins[2].first == "Home net");
+  // Both pages stay inside the canvas at every size the frontend draws at.
+  m.open_wifi();
+  w.nets.assign(30, {"Home net", "Home net", "wpa", -48});
+  for (int pass = 0; pass < 2; ++pass) {
+    for (const auto& [cw, ch] : {std::pair{256, 192}, std::pair{640, 480}, std::pair{1024, 768}}) {
+      std::vector<u32> fb(static_cast<size_t>(cw + 2) * (ch + 2), 0x12345678);
+      m.draw(ds::sdl::Canvas{fb.data() + (cw + 2) + 1, static_cast<u32>(cw + 2), cw, ch});
+      bool clean = true;
+      for (int y = 0; y < ch + 2; ++y)
+        for (int x = 0; x < cw + 2; ++x)
+          if ((y == 0 || y == ch + 1 || x == 0 || x == cw + 1) && fb[static_cast<size_t>(y) * (cw + 2) + x] != 0x12345678) clean = false;
+      CHECK(clean);
+    }
+    m.input(press(B::BTN_A));   // then the keyboard
+  }
 }
 
 void test_text_metrics() {
@@ -1780,6 +1882,7 @@ int main() {
   test_ds_options_with_a_firmware_dump();
   test_save_target_switch();
   test_canvas_sizes();
+  test_wifi_page();
   std::printf("menu: ok\n");
   return 0;
 }

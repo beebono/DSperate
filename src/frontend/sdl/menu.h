@@ -93,6 +93,28 @@ struct CheevosHost {
   virtual void set_option(Option, bool on) = 0;
 };
 
+// The host's Wi-Fi, for the page OSperate raises when the console goes looking for a Nintendo Wi-Fi USB
+// Connector (the frontend implements it over the supervisor's wifi-* requests). Scans and joins take
+// seconds and run behind the menu: revision() moves whenever anything below would read differently.
+struct WifiHost {
+  virtual ~WifiHost() = default;
+  struct Network {
+    std::string ssid;       // as the supervisor names it; handed back to join() unchanged
+    std::string name;       // for the screen
+    std::string security;   // open | wpa | wep | sae | eap
+    int signal = 0;         // dBm
+  };
+  enum class State : u8 { Idle, Scanning, Joining };
+  virtual State state() const = 0;
+  virtual u32 revision() const = 0;
+  // One line: connected to what, or how the last scan or join went.
+  virtual std::string status() const = 0;
+  virtual int count() const = 0;
+  virtual Network network(int i) const = 0;
+  virtual void scan() = 0;
+  virtual void join(const Network& n, const std::string& passphrase) = 0;
+};
+
 void dim_framebuffer(u32* px, u32 n);
 // Small centred panel with a title, a second line, and a dim third one: the
 // "unpacking" notice a first launch of a zipped game shows.
@@ -160,6 +182,10 @@ public:
   // Null when the build has no RetroAchievements support, or it's off; the
   // root row then does not appear.
   void set_cheevos_host(CheevosHost* host) { cheevos_ = host; }
+  // Raised by the frontend as its own modal page, like the game list: the host's Wi-Fi networks, a
+  // keyboard for the passphrase. B leaves (Result::Resume).
+  void set_wifi_host(WifiHost* host) { wifi_ = host; }
+  void open_wifi();
   // Set when a toggle changed something; cleared by the frontend once saved.
   bool cheats_dirty() const { return cheats_dirty_; }
   void clear_cheats_dirty() { cheats_dirty_ = false; }
@@ -217,7 +243,7 @@ private:
   // A page stack rather than a flat state, so B pops wherever pressed. Games
   // is pushed onto an empty stack, since it has nothing behind it and B does
   // not leave it.
-  enum class Page : u8 { Root, Slot, Cheats, Games, Options, Emulation, VisualFx, Layout, Controls, Analog, DsOptions, TextEdit, Cheevos, CheevosAccount };
+  enum class Page : u8 { Root, Slot, Cheats, Games, Options, Emulation, VisualFx, Layout, Controls, Analog, DsOptions, TextEdit, Cheevos, CheevosAccount, Wifi, Keyboard };
   static constexpr int kMaxDepth = 6;
   Page stack_[kMaxDepth] = {Page::Root};
   int  depth_ = 1;
@@ -307,6 +333,20 @@ private:
   CheevosHost* cheevos_ = nullptr;
   int cheevos_row_ = 0, cheevos_top_ = 0;
   int account_row_ = 0;
+  WifiHost* wifi_ = nullptr;
+  int  wifi_row_ = 0;
+  mutable int wifi_top_ = 0;
+  u32  wifi_rev_ = 0;
+  std::string wifi_note_;          // why A did nothing on the selected network
+  WifiHost::Network wifi_pick_;    // the network the keyboard's passphrase is for
+  // The passphrase keyboard: a grid walked with the pad, three layers (lower case, capitals, symbols).
+  std::string kb_text_;
+  int  kb_row_ = 0, kb_col_ = 0, kb_layer_ = 0;
+  void move_wifi_row(int delta);
+  void draw_wifi(const Canvas& d) const;
+  void draw_keyboard(const Canvas& d) const;
+  Result handle_wifi(u32 presses);
+  Result handle_keyboard(u32 presses);
   void draw_games(const Canvas& d) const;
   void draw_options(const Canvas& d) const;
   void draw_settings(const Canvas& d) const;
@@ -346,7 +386,7 @@ private:
   // Scrolling pages share repeat/marquee timing, keyed off "has the
   // selection moved"; this is that selection.
   int  list_row() const;
-  bool list_page() const { return page() == Page::Cheats || page() == Page::Games || settings_page() || controls_page(); }
+  bool list_page() const { return page() == Page::Cheats || page() == Page::Games || page() == Page::Wifi || settings_page() || controls_page(); }
   bool settings_page() const { return page() == Page::Emulation || page() == Page::VisualFx || page() == Page::Layout || page() == Page::DsOptions || page() == Page::Analog; }
   bool controls_page() const { return page() == Page::Controls; }
   void toggle_cheat();

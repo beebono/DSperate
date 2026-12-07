@@ -20,7 +20,7 @@ namespace {
 
 // 5x7 glyphs, one byte per row, bits 4..0 left to right; ' ' (0x20) to ']'
 // (0x5D) -- brackets are there for the cheats page's checkboxes.
-constexpr u8 kFont[92][7] = {
+constexpr u8 kFont[99][7] = {
   { 0, 0, 0, 0, 0, 0, 0}, { 4, 4, 4, 4, 4, 0, 4}, {10,10, 0, 0, 0, 0, 0}, {10,10,31,10,31,10,10},
   { 4,15,20,14, 5,30, 4}, {24,25, 2, 4, 8,19, 3}, { 8,20,20, 8,21,18,13}, { 4, 4, 0, 0, 0, 0, 0},
   { 2, 4, 8, 8, 8, 4, 2}, { 8, 4, 2, 2, 2, 4, 8}, { 0, 4,21,14,21, 4, 0}, { 0, 4, 4,31, 4, 4, 0},
@@ -52,7 +52,10 @@ constexpr u8 kFont[92][7] = {
   { 0, 0,30,17,30,16,16}, { 0, 0,13,19,15, 1, 1}, { 0, 0,22,25,16,16,16},   // p q r
   { 0, 0,15,16,14, 1,30}, { 8, 8,28, 8, 8, 9, 6}, { 0, 0,17,17,17,19,13},   // s t u
   { 0, 0,17,17,17,10, 4}, { 0, 0,17,17,21,21,10}, { 0, 0,17,10, 4,10,17},   // v w x
-  { 0, 0,17,17,15, 1,14}, { 0, 0,31, 2, 4, 8,31}};                          // y z
+  { 0, 0,17,17,15, 1,14}, { 0, 0,31, 2, 4, 8,31},                           // y z
+  // The rest of printable ASCII, indices 92..98: ^ _ ` { | } ~. A Wi-Fi passphrase may hold any of them.
+  { 4,10,17, 0, 0, 0, 0}, { 0, 0, 0, 0, 0, 0,31}, { 8, 4, 2, 0, 0, 0, 0},
+  { 6, 4, 4, 8, 4, 4, 6}, { 4, 4, 4, 4, 4, 4, 4}, {12, 4, 4, 2, 4, 4,12}, { 0, 0, 8,21, 2, 0, 0}};
 
 constexpr int kGlyphW = 5, kGlyphH = 7, kAdvance = 6;   // advance includes the one-pixel gap
 
@@ -107,6 +110,8 @@ int glyph(char c) {
   // the free codes there overlap 'a', which the fold below would swallow.
   if (c >= 1 && c <= 4) return 62 + c - 1;
   if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+  if (c >= '^' && c <= '`') return 92 + (c - '^');
+  if (c >= '{' && c <= '~') return 95 + (c - '{');
   const int i = static_cast<int>(static_cast<unsigned char>(c)) - 0x20;
   return (i >= 0 && i < 62) ? i : 0;
 }
@@ -490,6 +495,7 @@ void Menu::move_game_row(int delta) {
 
 int Menu::list_row() const {
   if (page() == Page::Games) return game_row_;
+  if (page() == Page::Wifi) return wifi_row_;
   // Not in list_page(): achievements has its own shoulder paging and no key
   // repeat, but does marquee, restarted on "has the selection moved".
   if (page() == Page::Cheevos) return cheevos_row_;
@@ -530,6 +536,7 @@ Menu::Result Menu::update(u32 presses, u32 held, u32 ms) {
         repeat_ms_ -= step;
         repeating_ = true;
         if (page() == Page::Games) move_game_row(dir);
+        else if (page() == Page::Wifi) move_wifi_row(dir);
         else if (settings_page()) move_setting_row(dir);
         else if (controls_page()) move_bind_row(dir);
         else move_cheat_row(dir);
@@ -538,6 +545,13 @@ Menu::Result Menu::update(u32 presses, u32 held, u32 ms) {
     }
   } else {
     repeat_dir_ = 0; repeat_ms_ = 0; repeating_ = false;
+  }
+
+  // A scan or a join ending changes the page with no key pressed.
+  if ((page() == Page::Wifi || page() == Page::Keyboard) && wifi_ && wifi_->revision() != wifi_rev_) {
+    wifi_rev_ = wifi_->revision();
+    if (wifi_row_ >= wifi_->count()) wifi_row_ = std::max(0, wifi_->count() - 1);
+    dirty_ = true;
   }
 
   const Result r = handle(presses);
@@ -605,6 +619,8 @@ Menu::Result Menu::handle(u32 presses) {
     }
     return Result::None;
   }
+  if (page() == Page::Wifi) return handle_wifi(presses);
+  if (page() == Page::Keyboard) return handle_keyboard(presses);
   if (page() == Page::Options) return handle_options(presses);
   if (settings_page()) return handle_settings(presses);
   if (controls_page()) return handle_controls(presses);
@@ -1658,6 +1674,207 @@ void Menu::draw_text_edit(const Canvas& d) const {
   draw_text(d, fx, below + 2 * m.list_row_h, m.list_s, kDim, fit(kHelp2, m.list_s, avail).c_str());
 }
 
+// ---------------------------------------------------------------------------
+// The host's Wi-Fi: the networks in range, then a keyboard for the passphrase.
+
+void Menu::open_wifi() {
+  open_ = true;
+  depth_ = 1;
+  stack_[0] = Page::Wifi;
+  wifi_row_ = 0;
+  wifi_top_ = 0;
+  wifi_note_.clear();
+  marquee_ms_ = 0;
+  dirty_ = true;
+  if (wifi_) { wifi_->scan(); wifi_rev_ = wifi_->revision(); }
+}
+
+void Menu::move_wifi_row(int delta) {
+  const int n = wifi_ ? wifi_->count() : 0;
+  if (n == 0) return;
+  wifi_row_ = std::clamp(wifi_row_ + delta, 0, n - 1);
+  wifi_note_.clear();
+}
+
+Menu::Result Menu::handle_wifi(u32 presses) {
+  using B = io::Io::Button;
+  const auto hit = [&](B b) { return (presses >> b) & 1; };
+  if (hit(B::BTN_B)) return Result::Resume;
+  if (!wifi_ || wifi_->state() != WifiHost::State::Idle) return Result::None;   // a scan or a join is under way
+  if (hit(B::BTN_UP))   move_wifi_row(-1);
+  if (hit(B::BTN_DOWN)) move_wifi_row(+1);
+  if (hit(B::BTN_L)) move_wifi_row(-visible_);
+  if (hit(B::BTN_R)) move_wifi_row(+visible_);
+  if (hit(B::BTN_Y)) { wifi_note_.clear(); wifi_->scan(); return Result::None; }
+  if ((hit(B::BTN_A) || hit(B::BTN_START)) && wifi_row_ < wifi_->count()) {
+    wifi_pick_ = wifi_->network(wifi_row_);
+    wifi_note_.clear();
+    if (wifi_pick_.security == "eap") { wifi_note_ = tr("SIGN-IN NETWORKS (802.1X) ARE NOT SUPPORTED"); return Result::None; }
+    if (wifi_pick_.security == "open") { wifi_->join(wifi_pick_, std::string()); return Result::None; }
+    kb_text_.clear();
+    kb_row_ = 1; kb_col_ = 0; kb_layer_ = 0;
+    push(Page::Keyboard);
+  }
+  return Result::None;
+}
+
+namespace {
+// Stronger than each step: four bars, three, two; anything heard at all gets one.
+int signal_bars(int dbm) { return dbm >= -55 ? 4 : dbm >= -67 ? 3 : dbm >= -78 ? 2 : 1; }
+const char* security_label(const std::string& s) {
+  return s == "open" ? N_("OPEN") : s == "wep" ? "WEP" : s == "sae" ? "WPA3" : s == "eap" ? "802.1X" : "WPA";
+}
+} // namespace
+
+void Menu::draw_wifi(const Canvas& d) const {
+  const ListFrame f = list_frame(d, tr("WI-FI"));
+  const Metrics& m = f.m;
+  const int n = wifi_ ? wifi_->count() : 0;
+  const auto row_y = [&](int i) { return f.py0 + m.list_rows_y + i * m.list_row_h; };
+  // The status on top, the networks, the hint at the foot.
+  const WifiHost::State st = wifi_ ? wifi_->state() : WifiHost::State::Idle;
+  const std::string status = !wifi_ ? std::string() : !wifi_note_.empty() ? wifi_note_ : wifi_->status();
+  draw_text(d, f.text_x, row_y(0), m.list_s, !wifi_note_.empty() ? kWarn : kEdgeText, fit(status, m.list_s, f.avail).c_str());
+  const int shown = std::max(1, f.visible - 4);
+  visible_ = shown;
+  if (wifi_row_ < wifi_top_) wifi_top_ = wifi_row_;
+  if (wifi_row_ >= wifi_top_ + shown) wifi_top_ = wifi_row_ - shown + 1;
+  wifi_top_ = std::clamp(wifi_top_, 0, std::max(0, n - shown));
+
+  // Right of the name: the signal as bars, then the kind of security.
+  const int bar_w = std::max(1, m.list_s), bars_w = 4 * bar_w * 2, glyph_h = kGlyphH * m.list_s;
+  const int sec_w = text_width(m.list_s, "802.1X");
+  const int name_w = f.avail - bars_w - sec_w - 6 * m.list_s;
+  marquee_overflow_ = 0;
+  if (n == 0 && st == WifiHost::State::Idle)
+    draw_text(d, f.text_x + m.list_s * 2, row_y(2), m.list_s, kDim, tr("NO NETWORKS FOUND"));
+  for (int i = 0; i < shown && wifi_top_ + i < n; ++i) {
+    const WifiHost::Network net = wifi_->network(wifi_top_ + i);
+    const int ry = row_y(2 + i);
+    const bool sel = wifi_top_ + i == wifi_row_ && st == WifiHost::State::Idle;
+    if (sel) fill_rect(d, f.px0 + m.list_s * 4, ry - m.list_s * 2, f.w - m.list_s * 14, m.list_row_h, kSel);
+    const u32 ink = sel ? kInk : kDim;
+    const int overflow = text_width(m.list_s, net.name.c_str()) - name_w;
+    if (!sel || overflow <= 0) {
+      draw_text(d, f.text_x, ry, m.list_s, ink, fit(net.name, m.list_s, name_w).c_str(), true);
+    } else {
+      marquee_overflow_ = overflow;
+      const int clip0 = g_clip_x0, clip1 = g_clip_x1;
+      g_clip_x0 = f.text_x;
+      g_clip_x1 = f.text_x + name_w;
+      draw_text(d, f.text_x - marquee_offset(overflow), ry, m.list_s, ink, net.name.c_str(), true);
+      g_clip_x0 = clip0;
+      g_clip_x1 = clip1;
+    }
+    const int bx = f.text_x + name_w + 3 * m.list_s;
+    const int lit = signal_bars(net.signal);
+    for (int b = 0; b < 4; ++b) {
+      const int h = glyph_h * (b + 1) / 4;
+      fill_rect(d, bx + b * bar_w * 2, ry + glyph_h - h, bar_w, h, b < lit ? ink : kPanelEdgeDim);
+    }
+    draw_text(d, bx + bars_w + 3 * m.list_s, ry, m.list_s, ink, tr(security_label(net.security)));
+  }
+  scroll_bar(d, m, f.px0, f.py0 + 2 * m.list_row_h, f.w, shown, n, wifi_top_);
+  // TRANSLATORS: {1}, {2} and {3} are face-button icons; keep each beside the word it labels.
+  const std::string hint = st != WifiHost::State::Idle ? trf("{1} BACK", {"\x01"})
+                                                       : trf("{1} JOIN   {2} SCAN AGAIN   {3} BACK", {"\x02", "\x03", "\x01"});
+  draw_text(d, f.text_x, row_y(f.visible - 1), m.list_s, kDim, fit(hint, m.list_s, f.avail).c_str());
+}
+
+namespace {
+// Every printable ASCII character is on one of the three layers: a passphrase may hold any of them.
+constexpr int kKbRows = 4, kKbCols = 10, kKbLayers = 3;
+const char* const kKbLayer[kKbLayers][kKbRows] = {
+  {"1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm_.@"},
+  {"1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM_.@"},
+  {"!\"#$%&'()*", "+,-./:;<=>", "?@[\\]^_`{|", "}~        "},
+};
+const char* const kKbLayerNames[kKbLayers] = {N_("LOWERCASE"), N_("CAPITALS"), N_("SYMBOLS")};
+constexpr int kPassphraseMax = 64;   // 63 characters, or the 64 hex digits of a raw key
+} // namespace
+
+Menu::Result Menu::handle_keyboard(u32 presses) {
+  using B = io::Io::Button;
+  const auto hit = [&](B b) { return (presses >> b) & 1; };
+  if (hit(B::BTN_UP))    kb_row_ = (kb_row_ + kKbRows - 1) % kKbRows;
+  if (hit(B::BTN_DOWN))  kb_row_ = (kb_row_ + 1) % kKbRows;
+  if (hit(B::BTN_LEFT))  kb_col_ = (kb_col_ + kKbCols - 1) % kKbCols;
+  if (hit(B::BTN_RIGHT)) kb_col_ = (kb_col_ + 1) % kKbCols;
+  // The shoulders change layer: L between the two cases, R to the symbols and back.
+  if (hit(B::BTN_L)) kb_layer_ = kb_layer_ == 0 ? 1 : 0;
+  if (hit(B::BTN_R)) kb_layer_ = kb_layer_ == 2 ? 0 : 2;
+  if (hit(B::BTN_A)) {
+    const char c = kKbLayer[kb_layer_][kb_row_][kb_col_];
+    // The symbol layer's unused keys are spaces, and a space is a character like any other.
+    if (static_cast<int>(kb_text_.size()) < kPassphraseMax) kb_text_ += c;
+  }
+  if (hit(B::BTN_X) && static_cast<int>(kb_text_.size()) < kPassphraseMax) kb_text_ += ' ';
+  if (hit(B::BTN_Y) && !kb_text_.empty()) kb_text_.pop_back();
+  if (hit(B::BTN_B)) {   // back to the list, nothing joined
+    kb_text_.assign(kb_text_.size(), ' ');
+    kb_text_.clear();
+    pop();
+    return Result::None;
+  }
+  if (hit(B::BTN_START) && !kb_text_.empty()) {
+    pop();
+    if (wifi_) wifi_->join(wifi_pick_, kb_text_);
+    kb_text_.assign(kb_text_.size(), ' ');
+    kb_text_.clear();
+  }
+  return Result::None;
+}
+
+void Menu::draw_keyboard(const Canvas& d) const {
+  // TRANSLATORS: {1}..{3} are face-button icons; keep each beside the word it labels.
+  const std::string help1 = trf("{1} TYPE   {2} DELETE   {3} SPACE", {"\x02", "\x03", "\x04"});
+  const std::string help2 = trf("L CAPITALS   R SYMBOLS   START JOIN   {1} BACK", {"\x01"});
+  const std::string title = trf("PASSPHRASE FOR {1}", {wifi_pick_.name});
+  Metrics m = metrics(d);
+  // A key is a glyph with room around it; the field shows the passphrase's tail when it outgrows the panel.
+  const auto key_w = [](const Metrics& mm) { return (kAdvance + 6) * mm.s; };
+  const auto want = [&](const Metrics& mm) {
+    return std::max({kKbCols * key_w(mm), text_width(mm.list_s, help1.c_str()), text_width(mm.list_s, help2.c_str())}) + 8 * mm.s;
+  };
+  while (m.s > 2 && want(m) > d.w - 2 * m.pad) m = metrics_for(m.s - 1);
+  const int panel_w = std::min(d.w - 2 * m.pad, want(m));
+  const int key_h = m.glyph_px + 4 * m.s;
+  const int panel_h = m.rows_y + m.row_h + 2 * m.s + kKbRows * key_h + m.s + 3 * m.list_row_h + m.pad;
+  const int px0 = (d.w - panel_w) / 2, py0 = (d.h - panel_h) / 2;
+  panel(d, px0, py0, panel_w, panel_h);
+  const std::string t = fit(title, m.list_s, panel_w - 4 * m.s);
+  draw_text(d, px0 + (panel_w - text_width(m.list_s, t.c_str())) / 2, py0 + m.title_y, m.list_s, kInk, t.c_str(), true);
+  fill_rect(d, px0 + m.pad, py0 + m.rule_y, panel_w - 2 * m.pad, std::max(1, m.s / 2), kEdge);
+
+  // The field: what is typed so far, in the clear (it is typed blind otherwise), and a cursor.
+  const int fx = px0 + m.pad + 2 * m.s, fy = py0 + m.rows_y;
+  const int field_cols = std::max(1, (panel_w - 2 * m.pad - 4 * m.s) / (kAdvance * m.s) - 1);
+  const size_t from = kb_text_.size() > static_cast<size_t>(field_cols) ? kb_text_.size() - static_cast<size_t>(field_cols) : 0;
+  const std::string tail = kb_text_.substr(from);
+  for (size_t i = 0; i < tail.size(); ++i) {
+    const char one[2] = {tail[i], 0};
+    draw_text(d, fx + static_cast<int>(i) * kAdvance * m.s, fy, m.s, kInk, one, true);
+  }
+  fill_rect(d, fx + static_cast<int>(tail.size()) * kAdvance * m.s, fy + m.glyph_px + m.s / 2, kGlyphW * m.s, std::max(1, m.s / 2), kEdgeText);
+  const std::string count = std::to_string(kb_text_.size());
+  draw_text(d, px0 + panel_w - m.pad - text_width(m.list_s, count.c_str()), py0 + m.title_y, m.list_s, kDim, count.c_str());
+
+  const int kx = px0 + (panel_w - kKbCols * key_w(m)) / 2, ky = fy + m.row_h + 2 * m.s;
+  for (int r = 0; r < kKbRows; ++r) {
+    for (int c = 0; c < kKbCols; ++c) {
+      const int x = kx + c * key_w(m), y = ky + r * key_h;
+      if (r == kb_row_ && c == kb_col_) fill_rect(d, x, y, key_w(m) - m.s, key_h - m.s, kSel);
+      const char one[2] = {kKbLayer[kb_layer_][r][c], 0};
+      draw_text(d, x + (key_w(m) - m.s - kGlyphW * m.s) / 2, y + (key_h - m.s - m.glyph_px) / 2, m.s, kInk, one, true);
+    }
+  }
+  const int below = ky + kKbRows * key_h + m.s;
+  const int avail = panel_w - 6 * m.s;
+  draw_text(d, fx, below, m.list_s, kEdgeText, tr(kKbLayerNames[kb_layer_]));
+  draw_text(d, fx, below + m.list_row_h, m.list_s, kDim, fit(help1, m.list_s, avail).c_str());
+  draw_text(d, fx, below + 2 * m.list_row_h, m.list_s, kDim, fit(help2, m.list_s, avail).c_str());
+}
+
 std::string Menu::slot_row_text(int slot) const {
   std::string t = trf("SLOT < {1} >", {std::to_string(slot)});
   if (!slot_notice_.empty()) t += " " + slot_notice_;
@@ -1666,6 +1883,8 @@ std::string Menu::slot_row_text(int slot) const {
 
 void Menu::draw(const Canvas& d) const {
   if (page() == Page::Games) { draw_games(d); return; }
+  if (page() == Page::Wifi) { draw_wifi(d); return; }
+  if (page() == Page::Keyboard) { draw_keyboard(d); return; }
   if (page() == Page::Cheats) { draw_cheats(d); return; }
   if (page() == Page::Cheevos) { draw_cheevos(d); return; }
   if (page() == Page::CheevosAccount) { draw_cheevos_account(d); return; }

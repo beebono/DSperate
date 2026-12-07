@@ -429,6 +429,12 @@ void Io::set_buttons(u32 pressed) {
 void Io::set_touch(int x, int y, bool down) {
   x = x < 0 ? 0 : (x > 255 ? 255 : x);
   y = y < 0 ? 0 : (y > 191 ? 191 : y);
+  {   // DS_FW_LOG: each tap, to line the transfers up with what was pressed
+    static const bool log = std::getenv("DS_FW_LOG") != nullptr;
+    static bool was_down = false;
+    if (log && down && !was_down) std::fprintf(stderr, "[fw] tap %d,%d (frame %llu)\n", x, y, (unsigned long long)nds_.frame_count);
+    was_down = down;
+  }
   if (nds_.dsi && spi_tsc.dsi_mode) {
     // DSi CODEC: pen state lives in bank 3 registers 0x09/0x0E plus a
     // "changed" flag on the next sample.
@@ -593,7 +599,37 @@ void Io::update_key_irq() {
   }
 }
 
+// DS_FW_LOG=1: each firmware flash transfer that touches the Wi-Fi settings (the DS's three access point slots, a
+// DSi's three more under them) or the user settings, with the frame it ended in; =2: every transfer. One line per
+// chip select, so a block read shows as one read of its whole length.
+static void fw_log_transfer(NDS& nds, const SpiFirmware& f) {
+  static const int level = [] { const char* e = std::getenv("DS_FW_LOG"); return e ? std::max(1, std::atoi(e)) : 0; }();
+  if (!level || !f.hold) return;
+  const auto& fw = nds.firmware;
+  const bool rw = f.cmd == 0x03 || f.cmd == 0x0A;
+  if (!rw) {
+    if (level >= 2 || (f.cmd != 0x05 && f.cmd != 0x06 && f.cmd != 0x04 && f.cmd != 0x9F))
+      std::fprintf(stderr, "[fw] cmd %02x, %u bytes (frame %llu)\n", f.cmd, f.pos, (unsigned long long)nds.frame_count);
+    return;
+  }
+  if (f.pos <= 4 || fw.size() < 0x20000) return;
+  const u32 len = f.pos - 4, size = static_cast<u32>(fw.size());
+  const u32 start = (f.addr - len) % size, end = start + len;
+  const u32 user = static_cast<u32>(fw[0x20] | (fw[0x21] << 8)) << 3;
+  const u32 lo = nds.dsi ? user - 0xA00 : user - 0x400;
+  if (level < 2 && (end <= lo || start >= user + 0x200)) return;
+  char what[64] = "";
+  if (start >= user) std::snprintf(what, sizeof what, " user settings %u", (start - user) / 0x100);
+  else if (start >= user - 0x400 && start < user - 0x100) {
+    const int slot = static_cast<int>((start - (user - 0x400)) / 0x100);
+    std::snprintf(what, sizeof what, " slot %d+%02x%s", slot + 1, (start - (user - 0x400)) & 0xFF, slot == nds.firmware_ap_slot ? " OURS" : "");
+  } else if (nds.dsi && start >= user - 0xA00 && start < user - 0x400)
+    std::snprintf(what, sizeof what, " slot %u+%03x", 4 + (start - (user - 0xA00)) / 0x200, (start - (user - 0xA00)) & 0x1FF);
+  std::fprintf(stderr, "[fw] %s %05x+%x%s (frame %llu)\n", f.cmd == 0x03 ? "read " : "WRITE", start, len, what, (unsigned long long)nds.frame_count);
+}
+
 void Io::spi_release() {
+  fw_log_transfer(nds_, spi_fw);
   spi_pm.hold = false; spi_fw.hold = false; spi_fw.addr = 0; spi_tsc.pos = 0; spi_tsc.dsi_pos = 0;
 }
 

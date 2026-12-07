@@ -53,6 +53,10 @@ public:
   u32 tx_frames() const { return tx_frames_; }
   MpTransport* transport() const { return mp_; }
 
+  // Probe requests heard for the Nintendo Wi-Fi USB Connector's network: the console's connection settings
+  // are searching for one (their "Nintendo Wi-Fi USB Connector" button). The built-in access point does not
+  // answer them. A frontend that sets the host's Wi-Fi up takes the count going up as its cue. Not in a state.
+  u32 usb_connector_probes() const { return usb_connector_probes_; }
   u32 host_syncs() const { return host_syncs_; }   // times this console, as MP host, synced a client
   // In a local-wireless exchange now, as host (armed beacon slot) or client
   // (has an association). Distinguishes Download Play from a Slot-1 launch.
@@ -109,6 +113,7 @@ private:
   static constexpr u32 kTimeCheckMask = ~u32(kTimerInterval - 1);
 
   NDS& nds_;
+  u32 usb_connector_probes_ = 0;
   MpTransport* mp_ = nullptr;
   NetDriver*   net_ = nullptr;
 
