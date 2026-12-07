@@ -4785,6 +4785,10 @@ sdl_ready:
     sram_writes_seen = nds.cart ? nds.cart->sram_writes() : 0;
     state_slot = 0;
     refresh_slots();
+    // The machine's registers are a reset's (or a state's), not the console changing its brightness: a DS reports
+    // the DS Lite power chip's level, 1 after a reset, where the DSi it left reported its own. Taken as the console's
+    // choice, a DS game picked in DSi mode set the panels to 1 and wrote it to the config.
+    bl_seen = nds.io.backlight();
     menu.set_open(false);
     set_paused(false);
   };
@@ -4902,6 +4906,7 @@ sdl_ready:
 #endif
         nds.reset();
         if (!boot_firmware || nds.dsi) nds.setup_direct_boot();
+        bl_seen = nds.io.backlight();   // a reset's registers are not the console's brightness (see launch_game)
         if (nds.dsi && dsi_title_lo && !dsi_menu) nds.dsi_autoload(dsi_title_lo);
         mp_ever = false;
         nds.io.wifi.retell_transport();   // a host alone may reset; the radio is off again
@@ -5652,6 +5657,7 @@ sdl_ready:
 #endif
         nds.reset();          // clears power_off, and re-seeds the clock
         if (nds.dsi) nds.setup_direct_boot();   // the DSi boots from its NAND again
+        bl_seen = nds.io.backlight();   // a reset's registers are not the console's brightness (see launch_game)
         mp_ever = false;
 #if DSPERATE_CHEEVOS
         if (cheevos_on) cheevos.reset();   // or rcheevos keeps counting the session the reset discarded
