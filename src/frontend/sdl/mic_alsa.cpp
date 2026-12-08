@@ -2,6 +2,7 @@
 #include "mic_alsa.h"
 
 #include <cerrno>
+#include <cmath>
 #include <cstdio>
 #ifdef __linux__
 #include <dlfcn.h>
@@ -25,14 +26,19 @@ bool MicAlsa::open(u32 rate, const char* device) {
   // args: SND_PCM_STREAM_CAPTURE, SND_PCM_NONBLOCK
   int err = pcm_open(&pcm_, dev, 1, 1);
   if (err < 0) { std::fprintf(stderr, "mic: alsa %s: %s\n", dev, strerr ? strerr(err) : "?"); pcm_ = nullptr; close(); return false; }
-  err = set_params(pcm_, 2, 3, 1, rate, 1, 100000);   // S16_LE, mono, soft resample, 100ms buffer
+  // S16_LE, interleaved, soft resample, 100ms buffer; stereo first, so a
+  // microphone wired to one side is not averaged with the other.
+  channels_ = 2;
+  err = set_params(pcm_, 2, 3, channels_, rate, 1, 100000);
+  if (err < 0) { channels_ = 1; err = set_params(pcm_, 2, 3, channels_, rate, 1, 100000); }
   if (err < 0) {
     std::fprintf(stderr, "mic: alsa %s: %s\n", dev, strerr ? strerr(err) : "?");
     rejected_ = true;   // device exists but busy/restricted; don't let SDL retry it
     close();
     return false;
   }
-  std::fprintf(stderr, "mic: alsa %s\n", dev);
+  fold_ = MicChannels(rate);
+  std::fprintf(stderr, "mic: alsa %s, %s\n", dev, channels_ == 2 ? "stereo" : "mono");
   return true;
 #else
   (void)rate;
@@ -52,13 +58,20 @@ void MicAlsa::close() {
 void MicAlsa::capture(std::vector<s16>& out) {
   out.clear();
   if (!pcm_) return;
-  s16 buf[1024];
+  s16 buf[2 * 1024];
   for (int rounds = 0; rounds < 8; ++rounds) {     // cap ~0.25s; excess backlog is dropped
     long n = readi_(pcm_, buf, 1024);
     if (n == -EAGAIN) break;
     if (n < 0) { if (recover_(pcm_, static_cast<int>(n), 1) < 0) break; continue; }
     if (n == 0) break;
-    out.insert(out.end(), buf, buf + n);
+    if (channels_ == 1) out.insert(out.end(), buf, buf + n);
+    else fold_.fold(buf, static_cast<size_t>(n), out);
+  }
+  if (channels_ == 2 && fold_.take_change()) {
+    const auto p = fold_.pick();
+    std::fprintf(stderr, "mic: %s (channels %.0f dB apart)\n",
+                 p == MicChannels::Pick::Both ? "both channels" : (p == MicChannels::Pick::Left ? "left channel only" : "right channel only"),
+                 std::fabs(fold_.gap_db()));
   }
 }
 

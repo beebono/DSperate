@@ -119,6 +119,10 @@ add_test(NAME save_file COMMAND test_save_file)
 add_executable(test_mic_queue mic_queue_test.cpp)
 target_link_libraries(test_mic_queue PRIVATE dsperate_core)
 add_test(NAME mic_queue COMMAND test_mic_queue)
+# The microphone's stereo fold: a side with no microphone on it is dropped.
+add_executable(test_mic_channels mic_channels_test.cpp)
+target_link_libraries(test_mic_channels PRIVATE dsperate_core)
+add_test(NAME mic_channels COMMAND test_mic_channels)
 
 # Input, for the menu's way back from a broken binding: the fallback layer and
 # the reachability warning both have to stay silent under the defaults, which

@@ -2,6 +2,7 @@
 // DSperate - Nintendo DS emulator. Copyright (C) 2026 DSperate contributors.
 #pragma once
 #include "core/types.h"
+#include "frontend/sdl/mic_channels.h"
 
 #include <vector>
 
@@ -9,7 +10,9 @@ namespace ds::sdl {
 
 // Microphone via direct ALSA, bypassing SDL/PipeWire: on the handhelds
 // PipeWire's only capture "source" is a monitor of the speaker. libasound is
-// dlopen'd; on failure open() returns false and the SDL path is used.
+// dlopen'd; on failure open() returns false and the SDL path is used. Opened in
+// stereo where the device allows it, folded to mono by MicChannels (which drops
+// a side that carries no microphone); a mono-only device is read as it is.
 class MicAlsa {
 public:
   bool open(u32 rate, const char* device = nullptr);   // null/empty device = plughw:0,0
@@ -22,6 +25,8 @@ public:
 
 private:
   bool rejected_ = false;
+  unsigned channels_ = 2;
+  MicChannels fold_{32768};
   void* lib_ = nullptr;
   void* pcm_ = nullptr;
   long (*readi_)(void*, void*, unsigned long) = nullptr;
