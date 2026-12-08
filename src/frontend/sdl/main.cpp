@@ -3222,7 +3222,7 @@ sdl_ready:
   int battery_pct = -2; bool battery_chg = false;
   std::vector<s16> mic, mic_raw;
   // ADC sits well off zero; one-pole DC blocker, ~25 Hz at 32768 Hz.
-  // audio.mic_gain scales what remains (default 0.75).
+  // audio.mic_gain scales what remains (default 0.5).
   double dc = 0.0;
   // Noise gate: floor is the slowest-rising rms seen; a frame under
   // audio.mic_gate times it (default 5, 0 = off) is sent as silence. Only
@@ -3231,7 +3231,7 @@ sdl_ready:
   // every frame, as gating it cut speech into 16 ms pieces.
   const double mic_gate = cfg.real("audio.mic_gate", 5.0);
   double mic_floor = 1e9;
-  const double mic_gain = cfg.real("audio.mic_gain", 0.75);
+  const double mic_gain = cfg.real("audio.mic_gain", 0.5);
   ds::sdl::MicQueue mic_queue(double(ds::spu::Spu::SAMPLE_RATE) * ds::CYCLES_PER_FRAME / ds::ARM9_CLOCK_HZ);   // ~547.7 a frame
 
   // Wall-clock pacing when there is no audio queue to pace against.
@@ -5277,8 +5277,8 @@ sdl_ready:
         for (s16 v : mic) { msq += double(v) * v; if (std::abs(int(v)) > mpeak) mpeak = std::abs(int(v)); }
         mtotal += static_cast<u32>(mic.size());
         if (++mframes == 60) {
-          std::fprintf(stderr, "[mic] capture: %u samples/60 frames, peak %d, rms %.0f, queue %zu (reserve %.0f), %u underruns, gate %s\n", mtotal, mpeak, mtotal ? std::sqrt(msq / mtotal) : 0.0,
-                       mic_queue.level(), mic_queue.target(), mic_queue.underruns(), mic_gate > 0 && nds.io.mic_aux_recent() ? "on" : "off");
+          std::fprintf(stderr, "[mic] capture: %u samples/60 frames, peak %d, rms %.0f, queue %zu (reserve %.0f), %u underruns, %u overruns, gate %s\n", mtotal, mpeak, mtotal ? std::sqrt(msq / mtotal) : 0.0,
+                       mic_queue.level(), mic_queue.target(), mic_queue.underruns(), mic_alsa.xruns(), mic_gate > 0 && nds.io.mic_aux_recent() ? "on" : "off");
           mframes = mtotal = 0; mpeak = 0; msq = 0;
         }
       }

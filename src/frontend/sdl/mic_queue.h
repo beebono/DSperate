@@ -24,6 +24,7 @@ public:
   static constexpr double GAIN = 0.04;         // fraction of the reserve's error corrected a frame
   static constexpr double SMOOTH = 0.05;       // level average, across the burst pattern
   static constexpr double MAX_BURST = 4;       // largest delivery, in frames, taken as the device's period
+  static constexpr double AHEAD = 2;           // frames the host may run ahead of real time, carried by the reserve
 
   explicit MicQueue(double per_frame) : per_frame_(per_frame) {}
 
@@ -56,8 +57,10 @@ public:
 
   // The level to hold before a frame's take: a whole burst plus a frame's margin, for a
   // capture period that comes a frame late (seen on the RG DS Plus about once a minute
-  // with half a frame).
-  double target() const { return burst_ + per_frame_; }
+  // with half a frame), plus AHEAD frames for a host that runs frames back to back
+  // and then waits (a few times a minute there: without them each time ran the queue
+  // dry, and re-priming it was a gap of silence).
+  double target() const { return burst_ + (1 + AHEAD) * per_frame_; }
   size_t level() const { return q_.size(); }
   bool primed() const { return primed_; }
   unsigned underruns() const { return underruns_; }

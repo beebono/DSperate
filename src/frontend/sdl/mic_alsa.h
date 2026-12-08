@@ -15,6 +15,9 @@ namespace ds::sdl {
 // a side that carries no microphone); a mono-only device is read as it is.
 class MicAlsa {
 public:
+  static constexpr unsigned BUFFER_US = 500000;   // capture buffer: the longest stall survived
+  static constexpr unsigned PERIOD_US = 10000;    // capture period: the delivery latency
+
   bool open(u32 rate, const char* device = nullptr);   // null/empty device = plughw:0,0
   void close();
   bool active() const { return pcm_ != nullptr; }
@@ -22,10 +25,12 @@ public:
   // so the SDL fallback (which would hit the same codec) is skipped too.
   bool rejected() const { return rejected_; }
   void capture(std::vector<s16>& out);   // everything available, non-blocking
+  unsigned xruns() const { return xruns_; }   // overruns since open: capture ALSA threw away
 
 private:
   bool rejected_ = false;
   unsigned channels_ = 2;
+  unsigned xruns_ = 0;
   MicChannels fold_{32768};
   void* lib_ = nullptr;
   void* pcm_ = nullptr;

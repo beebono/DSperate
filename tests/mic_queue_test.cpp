@@ -16,14 +16,25 @@ constexpr double PER_FRAME = 32768.0 * 1120380.0 / 67027964.0;   // samples in o
 struct Result { unsigned underruns; size_t min_take, max_take, max_level; size_t gaps; };
 
 // `stall_at`: from that frame, nothing arrives for `stall_len` frames, then all of it at once.
-Result run(size_t chunk, double frame_hz, int frames, int stall_at = -1, int stall_len = 0) {
+// `ahead_every`: every so many frames the host runs `ahead` frames back to back (no real
+// time passes, so no capture arrives), then one frame takes their time as well: a
+// frame pacer running ahead and then waiting, as the RG DS Plus does a few times a
+// minute (the 60-frame capture count comes up ~1000 samples short, then long).
+Result run(size_t chunk, double frame_hz, int frames, int stall_at = -1, int stall_len = 0,
+           int ahead_every = 0, int ahead = 0) {
   ds::sdl::MicQueue q(PER_FRAME);
   std::vector<ds::s16> in, out;
   double produced = 0; size_t sent = 0;
   ds::s16 next_in = 0, expect = 0; bool started = false;
   Result r{0, ~size_t(0), 0, 0, 0};
   for (int f = 0; f < frames; ++f) {
-    produced += 32768.0 / frame_hz;
+    double dt = 1;   // frames of real time this frame took
+    if (ahead_every > 0 && f >= 120) {
+      const int ph = f % ahead_every;
+      if (ph < ahead) dt = 0;
+      else if (ph == ahead) dt = 1 + ahead;
+    }
+    produced += dt * 32768.0 / frame_hz;
     in.clear();
     const bool stalled = f >= stall_at && f < stall_at + stall_len;
     while (!stalled && produced - static_cast<double>(sent) >= static_cast<double>(chunk)) {
@@ -56,13 +67,13 @@ int main() {
     CHECK(r.underruns == 0);
     CHECK(r.gaps == 0);
     CHECK(r.min_take >= lo && r.max_take <= hi);
-    CHECK(r.max_level < 1024 + 3 * PER_FRAME);   // latency stays bounded (~2.5 frames)
+    CHECK(r.max_level < 1024 + 5 * PER_FRAME);   // latency stays bounded (~4.5 frames)
   }
   // SDL's capture: 512-sample callbacks.
   {
     const Result r = run(512, 60.0, 60 * 300);
     CHECK(r.underruns == 0 && r.gaps == 0 && r.min_take >= lo && r.max_take <= hi);
-    CHECK(r.max_level < 512 + 3 * PER_FRAME);
+    CHECK(r.max_level < 512 + 5 * PER_FRAME);
   }
   // A host stall: dry for 10 frames, then the backlog at once. One underrun
   // while dry, the backlog past the reserve dropped, then steady again.
@@ -71,8 +82,17 @@ int main() {
     std::printf("stall: %u underruns, %zu gaps, level up to %zu after\n", r.underruns, r.gaps, r.max_level);
     CHECK(r.underruns == 1);
     CHECK(r.gaps <= 2);   // the dropped backlog
-    CHECK(r.max_level < 1024 + 3 * PER_FRAME);
+    CHECK(r.max_level < 1024 + 5 * PER_FRAME);
     CHECK(r.min_take >= lo && r.max_take <= hi);
+  }
+  // The host running ahead of real time for two frames, then waiting, every ~5 s;
+  // ALSA delivering in 10 ms periods (328 samples), as MicAlsa asks. The reserve
+  // carries the two frames: no underrun, no gap.
+  for (int ahead : {1, 2}) {
+    const Result r = run(328, 60.0, 60 * 120, -1, 0, 300, ahead);
+    std::printf("running ahead %d frames: takes %zu..%zu, level up to %zu, %u underruns, %zu gaps\n", ahead, r.min_take, r.max_take, r.max_level, r.underruns, r.gaps);
+    CHECK(r.underruns == 0);
+    CHECK(r.gaps == 0);
   }
   // No capture at all: nothing comes out, ever.
   {
