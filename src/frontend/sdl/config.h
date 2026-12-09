@@ -26,11 +26,20 @@ public:
   double real(const std::string& key, double def) const;
   bool   flag(const std::string& key, bool def) const;
 
+  // A profile's hold on the settings (features.h), for every Config of the process: a pinned key reads as its
+  // pinned value whatever the files and the command line say, and a default stands in for the caller's own
+  // when the key is unset.
+  static void pin(const std::string& key, const std::string& value);
+  static void set_default(const std::string& key, const std::string& value);
+  static bool pinned(const std::string& key);
+
   // Rewrites one `key = value` in `path`, adding the section/file if needed.
   static bool store(const std::string& path, const std::string& key, const std::string& value);
   static void write_default(const std::string& path, bool force = false);
 
 private:
+  // The value a read of `key` goes by: the pin, else the file's, else the profile's default; null: the caller's.
+  const std::string* find(const std::string& key) const;
   std::map<std::string, std::string> kv_;
 };
 

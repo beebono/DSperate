@@ -81,6 +81,9 @@ struct SettingsHost {
   virtual void set(const char* key, const std::string& value) = 0;
   virtual bool enabled(const Setting& s) const = 0;
   virtual const char* disabled_reason(const Setting& s) const = 0;   // "" when enabled; already translated
+  // A row that is not shown at all (the Lite profile's menus, features.h): asked as a page opens. A page
+  // with no row left is not listed.
+  virtual bool hidden(const Setting&) const { return false; }
   // Whether a choice is offered at all, e.g. the display-engine tier can only
   // do the mean of chunky cells, so the others aren't shown rather than shown and ignored.
   virtual bool value_allowed(const Setting& s, const char* value) const = 0;

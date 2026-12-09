@@ -1036,6 +1036,8 @@ void test_marquee_resets_on_move() {
 struct FakeHost : ds::sdl::SettingsHost {
   std::map<std::string, std::string> kv;
   std::map<std::string, bool> off;      // rows the test has switched off
+  std::map<std::string, bool> hide;     // rows the test has taken away (a profile's)
+  bool hidden(const ds::sdl::Setting& s) const override { const auto it = hide.find(s.key); return it != hide.end() && it->second; }
   std::vector<std::string> writes;      // keys set, in order
   bool per_game = false, game = true, pad = false, capturing_ = false;
   bool card2 = false;                   // a card in the second slot
@@ -1111,6 +1113,43 @@ void test_page_stack() {
   CHECK(m.input(press(B::BTN_B)) == Menu::Result::None);
   // And B at the root resumes rather than popping past it.
   CHECK(m.input(press(B::BTN_B)) == Menu::Result::Resume);
+}
+
+// A host that takes rows away (the Lite profile, features.h): the pages lose them, a page with none left is not
+// listed, and without save states the root page starts at OPTIONS.
+void test_hidden_rows_and_pages() {
+  FakeHost h;
+  for (const ds::sdl::Setting* t : {ds::sdl::kLayoutSettings, ds::sdl::kAnalogSettings})
+    for (int i = 0; i < ds::sdl::settings_count(t); ++i) h.hide[t[i].key] = true;
+  h.hide["ui.language"] = h.hide["emu.frameskip"] = true;
+  Menu m;
+  m.set_settings_host(&h);
+  m.set_states(false);
+  m.set_open(true);
+  CHECK(m.input(press(B::BTN_A)) == Menu::Result::None);        // OPTIONS is the first row
+  // EMULATION, VISUAL FX, CONTROLS, DS OPTIONS, then the save-to switch.
+  for (int i = 0; i < 4; ++i) m.input(press(B::BTN_DOWN));
+  m.input(press(B::BTN_A));
+  CHECK(h.per_game);
+  for (int i = 0; i < 4; ++i) m.input(press(B::BTN_UP));
+  m.input(press(B::BTN_A));                                      // into Emulation
+  m.input(press(B::BTN_RIGHT));                                  // its first row is the one after the two hidden
+  CHECK(!h.writes.empty() && h.writes.back() == "emu.frameskip_mode");
+  m.input(press(B::BTN_B));
+  m.input(press(B::BTN_DOWN)); m.input(press(B::BTN_DOWN));      // CONTROLS, where LAYOUT was
+  m.input(press(B::BTN_A));
+  m.input(press(B::BTN_B));
+  m.input(press(B::BTN_DOWN));                                   // DS OPTIONS, where ANALOG was
+  m.input(press(B::BTN_A));
+  m.input(press(B::BTN_DOWN)); m.input(press(B::BTN_DOWN));      // past the two text rows
+  m.input(press(B::BTN_RIGHT));
+  CHECK(h.writes.back() == "user.colour");
+  // The root without save states: OPTIONS, RESUME, RESET, QUIT.
+  m.input(press(B::BTN_B)); m.input(press(B::BTN_B));
+  m.input(press(B::BTN_DOWN));
+  CHECK(m.input(press(B::BTN_A)) == Menu::Result::Resume);
+  m.input(press(B::BTN_DOWN));
+  CHECK(m.input(press(B::BTN_A)) == Menu::Result::Reset);
 }
 
 // The slot page's selection is its own: entering it and coming back must not
@@ -1939,6 +1978,7 @@ int main() {
   test_percent_round_trip();
   test_layout_page_rows();
   test_analog_page();
+  test_hidden_rows_and_pages();
   test_analog_cheats_link();
   test_network_features_row();
   test_out_of_range_value_is_kept();

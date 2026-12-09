@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "input.h"
 #include "config.h"
+#include "features.h"
 #include "display.h"
 #include "pad_faces.h"
 #include "core/nds.h"
@@ -222,6 +223,10 @@ void Input::configure(const Config& cfg) {
     pad_map_[i] = parse_pad(cfg.str(std::string("pad.") + kButtonNames[i], kPadDefaults[i]));
   }
   for (int i = 0; i < static_cast<int>(Action::Count); ++i) {
+    if (!feat::action(static_cast<Action>(i))) {   // not this profile's (features.h): unbound, whatever the file says
+      key_hot_[i][0] = key_hot_[i][1] = parse_key("none"); pad_hot_[i][0] = pad_hot_[i][1] = parse_pad("none");
+      continue;
+    }
     key_hot_[i][0] = parse_key(cfg.str(std::string("hotkeys.") + kActionNames[i], kKeyHotDefaults[i]));
     pad_hot_[i][0] = parse_pad(cfg.str(std::string("padhotkeys.") + kActionNames[i], kPadHotDefaults[i]));
     // Second binding, if set; no default.

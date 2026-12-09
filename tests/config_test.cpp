@@ -186,6 +186,24 @@ void test_retired_keys_load() {
   CHECK(c.num("emu.frameskip", 0) == 2);
 }
 
+// A profile's hold (features.h): a pinned key reads as pinned whatever is set, and a profile default stands in
+// for the caller's when the key is unset. For every Config, and for good: this test runs last.
+void test_pins_and_profile_defaults() {
+  ds::sdl::Config c;
+  c.set("emu.frameskip", "2");
+  ds::sdl::Config::pin("emu.frameskip", "0");
+  ds::sdl::Config::set_default("video.aa", "ds");
+  CHECK(ds::sdl::Config::pinned("emu.frameskip") && !ds::sdl::Config::pinned("video.aa"));
+  CHECK(c.num("emu.frameskip", 9) == 0);
+  c.set("emu.frameskip", "3");
+  CHECK(c.str("emu.frameskip") == "0");
+  CHECK(c.str("video.aa", "false") == "ds");
+  c.set("video.aa", "true");
+  CHECK(c.str("video.aa", "false") == "true");
+  ds::sdl::Config other;
+  CHECK(other.num("emu.frameskip", 9) == 0 && other.str("video.aa") == "ds" && other.str("video.linear", "x") == "x");
+}
+
 } // namespace
 
 int main() {
@@ -196,6 +214,7 @@ int main() {
   test_round_trip();
   test_layering();
   test_retired_keys_load();
+  test_pins_and_profile_defaults();
   std::remove(kPath);
   std::printf("config: ok\n");
   return 0;

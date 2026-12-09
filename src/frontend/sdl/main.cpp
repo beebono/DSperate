@@ -42,6 +42,7 @@
 #endif
 #include "audio.h"
 #include "config.h"
+#include "features.h"
 #include "display.h"
 #include "input.h"
 #include "lid.h"
@@ -164,6 +165,10 @@ const char* kUsage =
     "                  the DSi adds, changes or removes on the card is written back to the folder.\n"
     "  --scale N       window scale (default 2)\n"
     "  --fullscreen    start fullscreen\n"
+    "  --lite          the Lite profile (ui.profile = lite): the console and little else. No save states,\n"
+    "                  cheats, screenshots, fast forward, frameskip, panel effects, achievements or\n"
+    "                  hotkeys, and the menus without them; the pause menu stays unless ui.pause_menu\n"
+    "                  = false. Their settings read as off whatever the files say\n"
     "  --layout L      vertical (default) | horizontal | single | pip | dominant_v | dominant_h\n"
     "  --screen S      top (default) or bottom: the screen shown alone, large or dominant\n"
     "  --screen-gap N  pixels between the two screens in the stacked, side-by-side and dominant layouts\n"
@@ -1014,6 +1019,7 @@ void Session::open(NDS& nds, const ds::sdl::Config& cfg, const std::string& rom,
   // file starts with the archive header, so every lookup would miss.
   u8 header[512] = {};
   if (nds.cart) nds.cart->rom_read(0, header, sizeof header);
+  if (!ds::sdl::feat::cheats()) return;   // no database is opened, the analog patches' included
   std::string db = cfg.str("paths.cheats");
   // Path may name the file itself or its directory; avoid a double usrcheat.dat.
   if (!db.empty()) {
@@ -1791,6 +1797,7 @@ static int run(int argc, char** argv) {
   for (int i = 1; i < argc && !rom_word; ++i) if (looks_like_rom(argv[i])) rom_word = argv[i];
   // Command line is one more settings layer, applied after the files.
   ds::sdl::Config cli;
+  bool lite_arg = false;   // --lite
   for (int i = 1; i < argc; ++i) {
     auto arg = [&](const char* name) { return !std::strcmp(argv[i], name) && i + 1 < argc; };
     auto flag = [&](const char* name) { return !std::strcmp(argv[i], name); };
@@ -1815,6 +1822,7 @@ static int run(int argc, char** argv) {
     else if (arg("--config")) config_arg = argv[++i];
     else if (arg("--write-config")) { ds::sdl::Config::write_default(argv[++i], true); return 0; }
     else if (arg("--scale")) cli.set("video.scale", argv[++i]);
+    else if (flag("--lite")) lite_arg = true;
     else if (flag("--dual-window")) cli.set("video.dual_window", "true");
     else if (arg("--pacing")) cli.set("emu.pacing", argv[++i]);
     else if (arg("--layout")) cli.set("video.layout", argv[++i]);
@@ -1917,6 +1925,9 @@ static int run(int argc, char** argv) {
   const std::string global_ini = config_arg ? std::string(config_arg) : ds::sdl::Config::global_path();
   if (!config_arg) ds::sdl::Config::write_default(global_ini);
   if (!cfg.load(global_ini) && config_arg) { std::fprintf(stderr, "cannot read %s\n", config_arg); return 2; }
+  // The profile, from the global file alone and before anything else reads a setting (features.h).
+  ds::sdl::feat::apply(cfg, lite_arg);
+  if (ds::sdl::feat::lite()) std::fprintf(stderr, "profile: lite%s\n", ds::sdl::feat::pause_menu() ? "" : " (no pause menu)");
   // The menus' language: from the global file only, set before anything is
   // drawn (a game's own file is read later). User catalogs sit in lang/
   // beside the config file in use.
@@ -3426,6 +3437,7 @@ sdl_ready:
   int pip_alpha = static_cast<int>(layout.pip_alpha * 255.0 + 0.5), pip_hold = 0;
   // The pause menu (menu.h) and the two screen copies it is composited into.
   ds::sdl::Menu menu;
+  menu.set_states(ds::sdl::feat::save_states());
   menu.set_cheats(&nds.cheats.codes, &session.cheats.groups);
   session.load_enabled(nds);
   session.refresh_analog(nds, cfg);
@@ -3750,9 +3762,14 @@ sdl_ready:
 
     // DS buttons, then each hotkey (with its second row if shown), then
     // extras. Counting and indexing go through the same rules.
+    // A hotkey's rows on the page: none for an action the profile leaves out (features.h).
+    int hot_rows(bool pad, int a) const {
+      if (!ds::sdl::feat::action(static_cast<ds::sdl::Action>(a))) return 0;
+      return alt_row_shown(pad, a) ? 2 : 1;
+    }
     int binding_count(bool pad) const override {
       int n = ds::sdl::Input::button_count() + extra_count(pad);
-      for (int a = 0; a < ds::sdl::Input::action_count(); ++a) n += alt_row_shown(pad, a) ? 2 : 1;
+      for (int a = 0; a < ds::sdl::Input::action_count(); ++a) n += hot_rows(pad, a);
       return n;
     }
 
@@ -3778,7 +3795,7 @@ sdl_ready:
       } else {
         int k = i - nb, a = 0, slot = 0;
         for (; a < ds::sdl::Input::action_count(); ++a) {
-          const int rows = alt_row_shown(pad, a) ? 2 : 1;
+          const int rows = hot_rows(pad, a);
           if (k < rows) { slot = k; break; }
           k -= rows;
         }
@@ -3944,7 +3961,13 @@ sdl_ready:
     // grid/seams/bilinear have no panel pixels; chunky still applies as the mean.
     bool panel_effects() const { return !display.effects_at_source(); }
 
+    // A row the profile has no use for, and under Lite one that is switched off for this session too: its
+    // menus are the rows that do something.
+    bool hidden(const ds::sdl::Setting& s) const override {
+      return ds::sdl::feat::hidden(s) || (ds::sdl::feat::lite() && !enabled(s));
+    }
     bool value_allowed(const ds::sdl::Setting& s, const char* value) const override {
+      if (!ds::sdl::feat::wide_layouts() && !std::strcmp(s.key, "video.layout") && (!std::strcmp(value, "pip") || !std::strncmp(value, "dominant", 8))) return false;
       // Last ticked layout can't be unticked: an empty ring is nowhere for the hotkeys to go.
       Disp::Mode m;
       if (cycle_key(s.key, m))
@@ -4970,6 +4993,7 @@ sdl_ready:
 #endif
     for (ds::sdl::Action a : input.take_actions()) {
       using A = ds::sdl::Action;
+      if (!ds::sdl::feat::action(a)) continue;   // not this profile's (the bindings are none already: Input)
       switch (a) {
       case A::Pause:
         // `paused` is false throughout a network session's menu visit, so

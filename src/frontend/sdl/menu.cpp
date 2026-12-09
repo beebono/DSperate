@@ -363,11 +363,11 @@ void Menu::set_cheats(std::vector<cheat::Code>* codes, const std::vector<cheat::
 // Hides rows with nothing behind them (cheats with no match, options with no host).
 bool Menu::root_visible(int item) const {
   // RESET goes with the state rows: it ends a session just as surely.
-  if (kRoot[item].result == Result::Save || kRoot[item].result == Result::Load ||
-      kRoot[item].result == Result::Reset || item == kSlotRow)
+  if (kRoot[item].result == Result::Save || kRoot[item].result == Result::Load || item == kSlotRow)
     return have_states();
-  if (kRoot[item].result == Result::PowerCycle) return have_states() && power_cycle_;
-  if (kRoot[item].result == Result::Swap) return have_states() && swap_to_ != 0;
+  if (kRoot[item].result == Result::Reset) return !net_session_;
+  if (kRoot[item].result == Result::PowerCycle) return !net_session_ && power_cycle_;
+  if (kRoot[item].result == Result::Swap) return !net_session_ && swap_to_ != 0;
   if (item == kCheatRow) return have_cheats(false);
   if (item == kOptionsRow) return have_options();
   if (item == kCheevosRow) return have_cheevos();
@@ -651,6 +651,7 @@ Menu::Result Menu::handle(u32 presses) {
   if (item == kCheatRow) { open_cheats(false); return Result::None; }
   if (item == kOptionsRow) {
     card2_ = host_->second_card() ? Card2::Offer : Card2::None;
+    filter_settings();
     push(Page::Options);
     return Result::None;
   }
@@ -1155,7 +1156,29 @@ Menu::Result Menu::handle_cheevos_account(u32 presses) {
   return Result::None;
 }
 
+// Slots as table_slot's; the Options page's order is kPages' (handle_options).
+void Menu::filter_settings() {
+  static constexpr const Setting* kTables[5] = {kEmuSettings, kVideoSettings, kLayoutSettings, kUserSettings, kAnalogSettings};
+  static constexpr int kPageSlot[kOptionPages] = {0, 1, 2, -1, 4, 3};   // Controls has no table
+  for (int t = 0; t < 5; ++t) {
+    shown_[t].clear();
+    bool any = false;
+    for (const Setting* r = kTables[t]; r->key; ++r) { if (host_->hidden(*r)) any = true; else shown_[t].push_back(*r); }
+    if (!any) { shown_[t].clear(); continue; }
+    Setting end{}; end.key = nullptr; shown_[t].push_back(end);
+    set_row_[t] = std::min(set_row_[t], std::max(0, static_cast<int>(shown_[t].size()) - 2));
+  }
+  opt_n_ = 0;
+  for (int p = 0; p < kOptionPages; ++p) {
+    const int t = kPageSlot[p];
+    if (t >= 0 && shown_[t].size() == 1) continue;   // nothing but the end row
+    opt_pages_[opt_n_++] = p;
+  }
+  opt_row_ = std::min(opt_row_, std::max(0, option_rows() - 1));
+}
+
 const Setting* Menu::table() const {
+  if (!shown_[table_slot()].empty()) return shown_[table_slot()].data();
   switch (page()) {
   case Page::Emulation: return kEmuSettings;
   case Page::VisualFx:  return kVideoSettings;
@@ -1209,7 +1232,7 @@ void Menu::step_setting(int dir) {
 
 // The pages, then EJECT SD CARD 2 while a second card is in, then the save-to switch.
 int Menu::option_rows() const {
-  return kOptionPages + (card2_ != Card2::None ? 1 : 0) + (host_ && host_->has_game() ? 1 : 0);
+  return opt_n_ + (card2_ != Card2::None ? 1 : 0) + (host_ && host_->has_game() ? 1 : 0);
 }
 
 Menu::Result Menu::handle_options(u32 presses) {
@@ -1219,7 +1242,7 @@ Menu::Result Menu::handle_options(u32 presses) {
   if (opt_row_ >= rows) opt_row_ = rows - 1;
   if (hit(B::BTN_UP))   opt_row_ = (opt_row_ + rows - 1) % rows;
   if (hit(B::BTN_DOWN)) opt_row_ = (opt_row_ + 1) % rows;
-  const bool card_row = card2_ != Card2::None && opt_row_ == kOptionPages;
+  const bool card_row = card2_ != Card2::None && opt_row_ == opt_n_;
   const bool save_row = host_->has_game() && opt_row_ == rows - 1 && !card_row;
   if (card_row && (hit(B::BTN_A) || hit(B::BTN_START)) && (card2_ == Card2::Offer || card2_ == Card2::Busy)) {
     const SettingsHost::Eject e = host_->eject_second_card();
@@ -1231,7 +1254,7 @@ Menu::Result Menu::handle_options(u32 presses) {
   if (hit(B::BTN_B)) { pop(); return Result::None; }
   if (save_row || card_row || (!hit(B::BTN_A) && !hit(B::BTN_START))) return Result::None;
   static constexpr Page kPages[kOptionPages] = {Page::Emulation, Page::VisualFx, Page::Layout, Page::Controls, Page::Analog, Page::DsOptions};
-  push(kPages[opt_row_]);
+  push(kPages[opt_pages_[opt_row_]]);
   if (page() == Page::Controls) {
     // Open on the pad column when one is plugged in; keyboard otherwise.
     bind_pad_ = host_->has_pad();
@@ -1277,7 +1300,7 @@ void Menu::draw_options(const Canvas& d) const {
   // toggling save-to doesn't resize the panel.
   const auto widest_row = [&](const Metrics& mm) {
     int w = 0;
-    for (int i = 0; i < kOptionPages; ++i) w = std::max(w, text_width(mm.s, tr(kItems[i])));
+    for (int i = 0; i < opt_n_; ++i) w = std::max(w, text_width(mm.s, tr(kItems[opt_pages_[i]])));
     if (has_save)
       w = std::max({w, text_width(mm.s, save_this.c_str()), text_width(mm.s, save_global.c_str())});
     // Every wording the card row can take, so ejecting does not resize the panel either.
@@ -1297,11 +1320,11 @@ void Menu::draw_options(const Canvas& d) const {
   for (int i = 0; i < rows; ++i) {
     const int ry = py0 + m.rows_y + i * m.row_h;
     if (i == opt_row_) fill_rect(d, px0 + m.pad, ry - m.s, panel_w - 2 * m.pad, m.row_h, kSel);
-    if (i < kOptionPages) {
-      draw_text(d, px0 + m.pad + 3 * m.s, ry, m.s, kInk, tr(kItems[i]));
+    if (i < opt_n_) {
+      draw_text(d, px0 + m.pad + 3 * m.s, ry, m.s, kInk, tr(kItems[opt_pages_[i]]));
       continue;
     }
-    if (card2_ != Card2::None && i == kOptionPages) {
+    if (card2_ != Card2::None && i == opt_n_) {
       const u32 ink = card2_ == Card2::Offer ? kInk : card2_ == Card2::Ejected ? kEdgeText : kWarn;
       draw_text(d, px0 + m.pad + 3 * m.s, ry, m.s, ink, tr(kCard[static_cast<int>(card2_)]));
       continue;

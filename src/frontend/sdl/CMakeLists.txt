@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-add_executable(dsperate main.cpp save_file.cpp config.cpp display.cpp audio.cpp input.cpp pad_faces.cpp menu.cpp ui_font.cpp settings.cpp lid.cpp host_battery.cpp power_key.cpp host_backlight.cpp host_leds.cpp volume_keys.cpp headphone_jack.cpp host_clock.cpp motion.cpp mic_alsa.cpp loader_cart.cpp dmaheap.cpp
+add_executable(dsperate main.cpp save_file.cpp config.cpp features.cpp display.cpp audio.cpp input.cpp pad_faces.cpp menu.cpp ui_font.cpp settings.cpp lid.cpp host_battery.cpp power_key.cpp host_backlight.cpp host_leds.cpp volume_keys.cpp headphone_jack.cpp host_clock.cpp motion.cpp mic_alsa.cpp loader_cart.cpp dmaheap.cpp
   display_drm.cpp display_disp.cpp display_fbdev.cpp)
 # Required on older glibc toolchains where pthread symbols are not in libc.
 set(THREADS_PREFER_PTHREAD_FLAG ON)
@@ -12,6 +12,9 @@ add_custom_target(dsperate_version
   BYPRODUCTS ${_ds_version_cpp} VERBATIM)
 target_sources(dsperate PRIVATE ${_ds_version_cpp})
 add_dependencies(dsperate dsperate_version)
+if(DSPERATE_LITE)
+  target_compile_definitions(dsperate PRIVATE DSPERATE_LITE=1)
+endif()
 if(DSPERATE_CHEEVOS)
   target_link_libraries(dsperate PRIVATE dsperate_cheevos)
   target_compile_definitions(dsperate PRIVATE DSPERATE_CHEEVOS=1)

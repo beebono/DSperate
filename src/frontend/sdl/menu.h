@@ -170,6 +170,8 @@ public:
 
   // Without a host there is no OPTIONS row.
   void set_settings_host(SettingsHost* host) { host_ = host; }
+  // False: no save states this run (the Lite profile): no SAVE, LOAD or slot rows. RESET and the console rows stay.
+  void set_states(bool on) { states_ = on; }
   // A network session hides SAVE STATE/LOAD STATE/slot row (a state freezes
   // this machine, not the peer) and the page reads MENU instead of PAUSED
   // (emulation keeps running).
@@ -311,7 +313,13 @@ private:
   int  set_row_[5] = {};         // Emulation, VisualFx, Layout, DsOptions, Analog
   mutable int set_top_[5] = {};  // written by draw; scroll depends on canvas rows fitted
   bool have_options() const { return host_ != nullptr; }
-  bool have_states() const { return !net_session_; }
+  bool have_states() const { return !net_session_ && states_; }
+  bool states_ = true;   // set_states
+  // The settings pages as shown: each table's rows less the ones the host hides (SettingsHost::hidden), made as
+  // the Options page opens. Empty: the table itself. And the Options page's own list: the pages with a row left.
+  std::vector<Setting> shown_[5];
+  int opt_pages_[6] = {0, 1, 2, 3, 4, 5}, opt_n_ = 6;
+  void filter_settings();
   bool power_cycle_ = false;
   bool quit_powers_off_ = false;
   int  swap_to_ = 0;

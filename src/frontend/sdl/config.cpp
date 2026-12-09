@@ -86,27 +86,43 @@ bool Config::load(const std::string& path) {
   return true;
 }
 
-std::string Config::str(const std::string& key, const std::string& def) const {
+namespace {
+std::map<std::string, std::string>& pins() { static std::map<std::string, std::string> m; return m; }
+std::map<std::string, std::string>& defaults() { static std::map<std::string, std::string> m; return m; }
+}
+void Config::pin(const std::string& key, const std::string& value) { pins()[key] = value; }
+void Config::set_default(const std::string& key, const std::string& value) { defaults()[key] = value; }
+bool Config::pinned(const std::string& key) { return pins().count(key) != 0; }
+
+const std::string* Config::find(const std::string& key) const {
+  if (!pins().empty()) { const auto p = pins().find(key); if (p != pins().end()) return &p->second; }
   const auto it = kv_.find(key);
-  return it == kv_.end() ? def : it->second;
+  if (it != kv_.end()) return &it->second;
+  if (!defaults().empty()) { const auto d = defaults().find(key); if (d != defaults().end()) return &d->second; }
+  return nullptr;
+}
+
+std::string Config::str(const std::string& key, const std::string& def) const {
+  const std::string* v = find(key);
+  return v ? *v : def;
 }
 
 int Config::num(const std::string& key, int def) const {
-  const auto it = kv_.find(key);
-  if (it == kv_.end() || it->second.empty()) return def;
-  return static_cast<int>(std::strtol(it->second.c_str(), nullptr, 0));
+  const std::string* v = find(key);
+  if (!v || v->empty()) return def;
+  return static_cast<int>(std::strtol(v->c_str(), nullptr, 0));
 }
 
 double Config::real(const std::string& key, double def) const {
-  const auto it = kv_.find(key);
-  if (it == kv_.end() || it->second.empty()) return def;
-  return std::atof(it->second.c_str());
+  const std::string* v = find(key);
+  if (!v || v->empty()) return def;
+  return std::atof(v->c_str());
 }
 
 bool Config::flag(const std::string& key, bool def) const {
-  const auto it = kv_.find(key);
-  if (it == kv_.end()) return def;
-  const std::string& v = it->second;
+  const std::string* p = find(key);
+  if (!p) return def;
+  const std::string& v = *p;
   if (v == "1" || v == "true" || v == "yes" || v == "on") return true;
   if (v == "0" || v == "false" || v == "no" || v == "off") return false;
   return def;
@@ -181,6 +197,17 @@ R"(# DSperate settings. Command-line flags override this file. Two files next
                                 # source; a <code>.po in a lang folder beside this file adds a
                                 # language or replaces one (docs/translating.md). Global only:
                                 # a game's own file cannot change it
+# profile = full                # full | lite (--lite). lite is the console and little else: no save
+                                # states, cheats, screenshots, fast forward, frameskip, speed or
+                                # limiter choices, autosave, fast boot, panel effects, pip or dominant
+                                # layouts, hardware-audio filter, analog patches, FPS counter,
+                                # RetroAchievements, hotkeys or choice of save-file type (emu.save_file
+                                # is auto), and the menus show what is left. Those
+                                # settings read as off whatever this file, a game's or the command
+                                # line says. video.aa is ds and video.gpu3d true unless set. Wi-Fi
+                                # stays. Global only
+# pause_menu = true             # lite only: false leaves no pause menu either (its hotkey is the
+                                # one lite keeps). Global only
 
 [user]                          # what games see as the console's owner when no firmware dump is
                                 # given (with a dump, its own settings apply), and the DSi's
