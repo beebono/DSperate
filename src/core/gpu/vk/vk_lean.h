@@ -29,7 +29,8 @@ public:
   // layer() is the whole. 0, the probes: DS_LEAN_SCALE, and the record read
   // back at that size.
   // The device is kept alive by the Lean.
-  static std::unique_ptr<Lean> create(std::shared_ptr<Device> dev, bool msaa, std::string* why = nullptr, u32 scale2 = 0);
+  // `edge`: at 1x, the DS's own edge anti-aliasing in place of MSAA (video.aa = ds; Impl::edge).
+  static std::unique_ptr<Lean> create(std::shared_ptr<Device> dev, bool msaa, std::string* why = nullptr, u32 scale2 = 0, bool edge = false);
   ~Lean() override;
   Lean(const Lean&) = delete;
   Lean& operator=(const Lean&) = delete;

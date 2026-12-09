@@ -9,7 +9,7 @@
 namespace ds::gpu::vk {
 struct Lean::Impl {};
 Lean::~Lean() = default;
-std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device>, bool, std::string* why, u32) { if (why) *why = "built without Vulkan"; return nullptr; }
+std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device>, bool, std::string* why, u32, bool) { if (why) *why = "built without Vulkan"; return nullptr; }
 bool Lean::msaa() const { return false; }
 void Lean::wait_pipelines() {}
 u32 Lean::scale2() const { return 2; }
@@ -80,6 +80,11 @@ struct Lean::Impl {
   Device* dev = nullptr;
   std::shared_ptr<Device> keep;   // the device outlives this raster
   bool msaa = false, timing = false, timing_stages = false;
+  // The DS's own edge anti-aliasing in place of MSAA (video.aa = ds), at 1x: in a frame where the game has it on
+  // (DS_FF2_EDGE_AA) the opaque passes write an edge pixel's code to a second channel of the fog attachment
+  // (lean.frag ds_eaa), the resolve subpass carries it in the word and the crack fill's pass, which reads the
+  // pixel's neighbours already, blends the pixel with the one across the edge (lean_crack.frag). One sample.
+  bool edge = false;
   static constexpr u32 kTs = 5;   // timestamps a slot: start, before the main pass, after the main pass, after marking, end
   u32 scale2 = 2;   // half units: 2 is 1x, 5 is 2.5x, 8 is 4x
   double tick_ns = 0;
@@ -445,7 +450,7 @@ u32 Lean::draws() const { return d_->last_draws; }
 Lean::Stats Lean::stats(bool reset) { std::lock_guard<std::mutex> lk(d_->m); Stats s = d_->st; if (reset) d_->st = Stats{}; return s; }
 static double now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
-std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std::string* why, u32 scale2) {
+std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std::string* why, u32 scale2, bool edge) {
   auto fail_null = [&](const char* m) { if (why) *why = m; return nullptr; };
   if (!devp) return fail_null("no Vulkan context");
   Device& dev = *devp;
@@ -474,7 +479,8 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
   { const char* e = std::getenv("DS_LEAN_FLAT1X"); const char* fe = std::getenv("DS_LEAN_FINE");   // the debug read-back is the whole image: no corner frames beside it
     { const char* se = std::getenv("DS_LEAN_SOFT2X"); d.soft2x = d.scale2 >= 4 && d.scale2 % 2 == 0 && !(se && std::atoi(se) == 0); }
     d.flat1x = d.scale2 > 2 && (e ? std::atoi(e) != 0 : d.down) && !(fe && std::atoi(fe) != 0); }   // the probes (no 1x record: the output is the whole image) only when asked
-  d.msaa = msaa && dev.limits().msaa4 && !(std::getenv("DS_LEAN_MSAA") && std::atoi(std::getenv("DS_LEAN_MSAA")) == 0);   // DS_LEAN_MSAA=0: off regardless (debug)
+  const bool edge_req = edge && d.scale2 == 2;   // above 1x the finer picture and its MSAA do the smoothing
+  d.msaa = msaa && !edge_req && dev.limits().msaa4 && !(std::getenv("DS_LEAN_MSAA") && std::atoi(std::getenv("DS_LEAN_MSAA")) == 0);   // DS_LEAN_MSAA=0: off regardless (debug)
   const VkSampleCountFlagBits samples = d.msaa ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
   if (const char* e = std::getenv("DS_LEAN_FETCH"); (!e || std::atoi(e) > 0) && !d.msaa && dev.limits().ordered_attachments) {   // on by default
     d.fetch = e ? static_cast<u32>(std::min(2, std::atoi(e))) : 2u;
@@ -483,6 +489,7 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
   }
   d.mshw = d.msaa && dev.limits().depth_resolve;
   { const char* e = std::getenv("DS_LEAN_CRACK"); d.crack = !(e && std::atoi(e) == 0); }
+  d.edge = edge_req && d.crack && !d.direct;   // the blend is in the crack fill's pass, after the resolve subpass
   d.mark = true;   // edge marking (Impl::mark)
   { const char* e = std::getenv("DS_LEAN_FOG_TILES"); d.fog_tiles = !(e && std::atoi(e) == 0); }
 
@@ -600,7 +607,7 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
     VkImageViewCreateInfo vi{}; vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO; vi.image = d.ds_ms.img; vi.viewType = VK_IMAGE_VIEW_TYPE_2D; vi.format = d.ds_format; vi.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
     if (a.vkCreateImageView(vk->dev, &vi, nullptr, &d.ds_depth_view) != VK_SUCCESS) return fail("depth input view");
   }
-  if (!make_image(VK_FORMAT_R8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT | transient, VK_IMAGE_ASPECT_COLOR_BIT, d.fog_ms, samples)) return fail("MSAA fog attachment");
+  if (!make_image(d.edge ? VK_FORMAT_R8G8_UNORM : VK_FORMAT_R8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT | transient, VK_IMAGE_ASPECT_COLOR_BIT, d.fog_ms, samples)) return fail("MSAA fog attachment");
   static_assert(Impl::kSlots == 6, "the destructor lists the record images");
   for (u32 i = 0; i < Impl::kSlots; ++i) {
     // The direct output draws into the record itself, through its normalised byte view (resn).
@@ -824,7 +831,7 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
     at[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; at[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; at[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED; at[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
     at[2].format = VK_FORMAT_R32_UINT; at[2].samples = VK_SAMPLE_COUNT_1_BIT; at[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; at[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     at[2].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; at[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; at[2].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED; at[2].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    at[3] = at[0]; at[3].format = VK_FORMAT_R8_UNORM;   // the fog flag: cleared to the rear plane's, never stored
+    at[3] = at[0]; at[3].format = d.edge ? VK_FORMAT_R8G8_UNORM : VK_FORMAT_R8_UNORM;   // the fog flag (and Impl::edge's code): cleared to the rear plane's, never stored
     // Edge marking: 4 the id / fog bit / depth word, cleared to the rear plane's; stored by rp_keep alone.
     // Under MSAA 4 is multisampled and never stored, and 5 its resolve (an integer format: one sample's word), the one kept.
     const bool mark_ms = d.mark && d.msaa;
@@ -971,8 +978,9 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
       st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = d.mod_fs; st[0].pName = "main";
       st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = d.mod_dec; st[1].pName = "main";
       const VkBool32 dec_crack = (d.mshw ? d.crack : !d.direct) ? VK_TRUE : VK_FALSE;   // constant_id 2: the crack fill (Impl::crack); in lean_crack.frag, the resolve's flags to read
-      const VkSpecializationMapEntry dec_me{2, 0, sizeof(VkBool32)};
-      const VkSpecializationInfo dec_si{1, &dec_me, sizeof(VkBool32), &dec_crack};
+      const VkBool32 dec_sc[2] = {dec_crack, d.edge ? VK_TRUE : VK_FALSE};   // and constant_id 3: the edge blend (Impl::edge; lean_crack.frag alone)
+      const VkSpecializationMapEntry dec_me[2] = {{2, 0, sizeof(VkBool32)}, {3, sizeof(VkBool32), sizeof(VkBool32)}};
+      const VkSpecializationInfo dec_si{d.mshw ? 1u : 2u, dec_me, sizeof dec_sc, dec_sc};
       st[1].pSpecializationInfo = &dec_si;
       VkPipelineVertexInputStateCreateInfo vin{}; vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
       VkPipelineInputAssemblyStateCreateInfo ia{}; ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO; ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -1015,9 +1023,9 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
   const float msaa_sharp = std::getenv("DS_MSAA_SHARP") ? std::clamp(static_cast<float>(std::atof(std::getenv("DS_MSAA_SHARP"))), 0.0f, 1.0f) : 0.0f;
   const VkSpecializationMapEntry sharp_me{1, 0, sizeof(float)};
   const VkSpecializationInfo sharp_si{1, &sharp_me, sizeof(float), &msaa_sharp};
-  struct { float sharp; VkBool32 crack; } const res_sc{msaa_sharp, d.pre.img ? VK_TRUE : VK_FALSE};   // the resolve subpass's: and constant_id 2, the crack fill's flags
-  const VkSpecializationMapEntry res_me[2] = {{1, 0, sizeof(float)}, {2, offsetof(decltype(res_sc), crack), sizeof(VkBool32)}};
-  const VkSpecializationInfo res_si{2, res_me, sizeof(res_sc), &res_sc};
+  struct { float sharp; VkBool32 crack, eaa; } const res_sc{msaa_sharp, d.pre.img ? VK_TRUE : VK_FALSE, d.edge ? VK_TRUE : VK_FALSE};   // the resolve subpass's: and constant_id 2, the crack fill's flags; 3, the edge blend's code (Impl::edge)
+  const VkSpecializationMapEntry res_me[3] = {{1, 0, sizeof(float)}, {2, offsetof(decltype(res_sc), crack), sizeof(VkBool32)}, {3, offsetof(decltype(res_sc), eaa), sizeof(VkBool32)}};
+  const VkSpecializationInfo res_si{3, res_me, sizeof(res_sc), &res_sc};
   // Pipelines: one vertex/fragment pair, the DS rules in depth, stencil and blend state.
   // Built through the device's pipeline cache (~7 s from SPIR-V on the Mali
   // blob, a fraction from the cache), which is written back once they exist.
@@ -1040,9 +1048,10 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
     // The set's constants and constant_id 8, ds_wdepth: the pipeline's depth mode (lean.frag's id word).
     const VkSpecializationInfo& base_si = (shadow_one || keep) ? d.shadow_si[(toon ? 2 : 0) + (nm ? 1 : 0)] : d.draw_si[(toon ? 2 : 0) + (nm ? 1 : 0)];
     // And constant_id 9, ds_vfog: the sets of a frame fogged by vertex.
-    VkBool32 sc7[8]; std::memcpy(sc7, base_si.pData, 6 * sizeof(VkBool32)); sc7[6] = wbuf ? VK_TRUE : VK_FALSE; sc7[7] = vf ? VK_TRUE : VK_FALSE;
-    VkSpecializationMapEntry me7[8]; std::memcpy(me7, d.draw_me, sizeof d.draw_me); me7[6] = {8, 6 * sizeof(VkBool32), sizeof(VkBool32)}; me7[7] = {9, 7 * sizeof(VkBool32), sizeof(VkBool32)};
-    const VkSpecializationInfo si7{8, me7, sizeof sc7, sc7};
+    // And constant_id 10, ds_eaa: the edge blend's code (Impl::edge).
+    VkBool32 sc7[9]; std::memcpy(sc7, base_si.pData, 6 * sizeof(VkBool32)); sc7[6] = wbuf ? VK_TRUE : VK_FALSE; sc7[7] = vf ? VK_TRUE : VK_FALSE; sc7[8] = d.edge ? VK_TRUE : VK_FALSE;
+    VkSpecializationMapEntry me7[9]; std::memcpy(me7, d.draw_me, sizeof d.draw_me); me7[6] = {8, 6 * sizeof(VkBool32), sizeof(VkBool32)}; me7[7] = {9, 7 * sizeof(VkBool32), sizeof(VkBool32)}; me7[8] = {10, 8 * sizeof(VkBool32), sizeof(VkBool32)};
+    const VkSpecializationInfo si7{9, me7, sizeof sc7, sc7};
     st[1].pSpecializationInfo = &si7;
     const bool stencil_only = kind == P_MASK_CLEAR || kind == P_SHADOW_PREP;
     VkPipelineVertexInputStateCreateInfo vin{}; vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -1081,7 +1090,9 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
     dss.front = so; dss.back = so;
     VkPipelineColorBlendAttachmentState cba[3]{};
     cba[0].colorWriteMask = (kind == P_MASK || stencil_only) ? 0u : 0xFu;
-    cba[1].colorWriteMask = (kind == P_MASK || stencil_only) ? 0u : 0x1u;
+    // The fog flag; with it the edge blend's code (Impl::edge), which the opaque passes alone write: a translucent
+    // polygon over an edge pixel leaves the code, and the pixel is blended as it ends.
+    cba[1].colorWriteMask = (kind == P_MASK || stencil_only) ? 0u : (d.edge && (kind == P_OPAQUE || kind == P_OPAQUE_EARLY || kind == P_TRANS_OPQ)) ? 0x3u : 0x1u;
     // Edge marking's word (kIdFormat): the opaque passes write all of it; a translucent polygon that writes depth writes the
     // word's depth bytes alone, as the DS's marking compares the depths the frame ends with (a sky's edge behind a
     // depth-writing translucent bar is not in front of its neighbour: Solatorobo's flight).
@@ -1210,7 +1221,7 @@ std::unique_ptr<Lean> Lean::create(std::shared_ptr<Device> devp, bool msaa, std:
   self->ready_ = true;
   const double pipes_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_pipes).count();
   dev.save_pipeline_cache();
-  std::fprintf(stderr, "gpu lean: %u%sx%s, %s depth/stencil%s%s%s; pipelines %.0f ms\n", d.scale2 / 2, (d.scale2 & 1) ? ".5" : "", d.msaa ? " with 4x MSAA" : " (no MSAA)", d.ds_format == VK_FORMAT_D24_UNORM_S8_UINT ? "D24S8" : "D32S8", "",
+  std::fprintf(stderr, "gpu lean: %u%sx%s, %s depth/stencil%s%s%s; pipelines %.0f ms\n", d.scale2 / 2, (d.scale2 & 1) ? ".5" : "", d.msaa ? " with 4x MSAA" : d.edge ? " with the DS edge blend" : " (no MSAA)", d.ds_format == VK_FORMAT_D24_UNORM_S8_UINT ? "D24S8" : "D32S8", "",
                !d.fetch ? "" : d.fetch == 2 ? ", one-pass translucency (DS blend)" : ", one-pass translucency", d.direct ? ", direct output" : "", pipes_ms);
   return self;
 }
@@ -1475,6 +1486,7 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
   if (d.fetch) a.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 1, 1, &d.set_in[slot], 0, nullptr);   // binding 3: the tile's colour
   GpuFrame fp = f; fp.scale2 = FS2;
   if (marking) fp.flags2 |= DS_FF2_EDGEMARK;
+  if (d.edge && (f.flags2 & DS_FF2_GAME_AA)) fp.flags2 |= DS_FF2_EDGE_AA;
   if (vfog) { fp.flags2 |= DS_FF2_VFOG; fp.fog_rgb = fog6[0] | (fog6[1] << 8) | (fog6[2] << 16); }
   fp.flags2 |= DS_FF2_CENTRE;   // polygons of four or more vertices as fans around their centre (lean.vert)
   a.vkCmdPushConstants(cb, d.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(GpuFrame), &fp);

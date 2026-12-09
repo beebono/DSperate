@@ -3003,7 +3003,7 @@ void Renderer3D::render(const Gpu3D& gx) {
   // last picture (the caller rebuilds the list from the stream and renders again).
   if (gx.render_stream()) {
     lean_retired_.reset();
-    if (gpu_on_ && lean_ && (lean_aa_ != aa_ || lean_scale2_ != gpu_scale2_)) gpu_rebuild();
+    if (gpu_on_ && lean_ && (lean_aa_ != aa_ || lean_edge_ != aa_edge() || lean_scale2_ != gpu_scale2_)) gpu_rebuild();
     if (!geom_ready()) { geom_refused_ = true; geom_drawn_ = false; return; }
     // The vertex stage on the submit thread. The same stream and registers as the frame drawn last and the
     // same decodes of its textures: that picture stands.
@@ -3078,7 +3078,7 @@ void Renderer3D::render(const Gpu3D& gx) {
   }
   if (gpu_dump_path_ && nds_.frame_count >= gpu_dump_frame_) gpu_dump(gx, polys, npoly);   // the first frame rendered at or after the one asked for (identical lists are skipped above)
   lean_retired_.reset();
-  if (gpu_on_ && lean_ && (lean_aa_ != aa_ || lean_scale2_ != gpu_scale2_)) gpu_rebuild();
+  if (gpu_on_ && lean_ && (lean_aa_ != aa_ || lean_edge_ != aa_edge() || lean_scale2_ != gpu_scale2_)) gpu_rebuild();
   // The texel arena filled (it is append-only: a game that rewrites its textures gets there in time) and was
   // started over: the frame is laid out again from empty, as the stream path does, and goes to the CPU only if it
   // overflows the arena alone.
@@ -3265,7 +3265,8 @@ Renderer3D::FrameRef Renderer3D::frame_ref(bool allow_lag) const {
   return f;
 }
 
-void Renderer3D::set_aa(bool on) {
+void Renderer3D::set_aa(bool on, bool edge) {
+  aa_edge_ = edge;   // the GPU raster's alone: gpu_rebuild, as for aa_ below
   if (aa_ == on) return;
   aa_ = on;
   // The GPU raster's MSAA is fixed at its creation: render() swaps in a Lean for
@@ -3280,15 +3281,15 @@ void Renderer3D::set_aa(bool on) {
 void Renderer3D::gpu_rebuild() {
   sync_all(); gpu_job_wait(); lean_->wait_all();
   std::string why;
-  std::unique_ptr<Raster3D> fresh = Raster3D::create(aa_, gpu_scale2_, &why);
-  if ((!fresh || !fresh->ready()) && gpu_scale2_ > 2) { std::fprintf(stderr, "gpu3d: no raster at %.1fx (%s), drawing at 1x\n", gpu_scale2_ * 0.5, why.c_str()); gpu_scale2_ = 2; fresh = Raster3D::create(aa_, 2, &why); }
+  std::unique_ptr<Raster3D> fresh = Raster3D::create(aa_, gpu_scale2_, &why, aa_edge());
+  if ((!fresh || !fresh->ready()) && gpu_scale2_ > 2) { std::fprintf(stderr, "gpu3d: no raster at %.1fx (%s), drawing at 1x\n", gpu_scale2_ * 0.5, why.c_str()); gpu_scale2_ = 2; fresh = Raster3D::create(aa_, 2, &why, aa_edge()); }
   lean_retired_ = std::move(lean_);
   if (!fresh || !fresh->ready()) {
     std::fprintf(stderr, "gpu3d: rebuild for AA %s failed (%s), drawing on the CPU\n", aa_ ? "on" : "off", why.c_str());
     gpu_on_ = false;
     return;
   }
-  lean_ = std::move(fresh); lean_aa_ = aa_; lean_scale2_ = gpu_scale2_;
+  lean_ = std::move(fresh); lean_aa_ = aa_; lean_edge_ = aa_edge(); lean_scale2_ = gpu_scale2_;
   gpu_resident_.clear(); gpu_arena_top_ = 0; gpu_gen_base_ = gpu_gen_;   // frame numbers go on: one from before the rebuild never names a frame of the new raster
 }
 
@@ -3321,9 +3322,9 @@ bool Renderer3D::set_gpu(bool on, std::string* why) {
   if (gpu_on_) return true;
   std::string reason;
   if (!lean_) {
-    lean_ = Raster3D::create(aa_, gpu_scale2_, &reason);
-    if ((!lean_ || !lean_->ready()) && gpu_scale2_ > 2) { std::fprintf(stderr, "gpu3d: no raster at %.1fx (%s), drawing at 1x\n", gpu_scale2_ * 0.5, reason.c_str()); gpu_scale2_ = 2; lean_ = Raster3D::create(aa_, 2, &reason); }
-    lean_aa_ = aa_; lean_scale2_ = gpu_scale2_;
+    lean_ = Raster3D::create(aa_, gpu_scale2_, &reason, aa_edge());
+    if ((!lean_ || !lean_->ready()) && gpu_scale2_ > 2) { std::fprintf(stderr, "gpu3d: no raster at %.1fx (%s), drawing at 1x\n", gpu_scale2_ * 0.5, reason.c_str()); gpu_scale2_ = 2; lean_ = Raster3D::create(aa_, 2, &reason, aa_edge()); }
+    lean_aa_ = aa_; lean_edge_ = aa_edge(); lean_scale2_ = gpu_scale2_;
   }
   if (!lean_ || !lean_->ready()) { lean_.reset(); if (why) *why = reason; return false; }
   lean_->wait_all(); gpu_resident_.clear(); gpu_arena_top_ = 0;

@@ -37,6 +37,8 @@ layout(location = 7) flat out ivec4 v_wrap; // texel = min(c & mask, fold - (c &
 // One varying fewer is 0.4 of the fragment stage's 3.6 varying cycles on the G52, which bound the opaque stages: the
 // polygon's small fields share v_tex's two free words.
 layout(location = 8) flat out ivec4 v_tex;  // arena offset, width, blend mode | alpha << 2 (a wireframe's 0 as 31) | fog bit << 7 | textured << 8, the edge-marking word's low bits
+// (and above them: bit 8 a texture that cuts texels out; in a frame that blends edges, DS_FF2_EDGE_AA, bits 9-14 the
+// way across each of the triangle's sides, edge_dir, and bits 15-17 which of the three are the polygon's outline)
 // Edge marking on a fan: how far the pixel is from the polygon's own outline, as the triangle's barycentric
 // coordinate against each side that is one (0 on the side, 1 at the vertex across; a side inside the polygon
 // holds 1 throughout). The DS marks a polygon's edge pixels alone, not where its texture cuts texels out.
@@ -53,6 +55,13 @@ float fog_density(uint z) {
   }
   uint d = ((ps.density[id] * (0x20000u - frac)) + (ps.density[id + 1u] * frac)) >> 17;
   return d >= 127u ? 128.0 : float(d);
+}
+// The neighbour across the side pa-pb of a triangle that has `inside`: 0 x + 1, 1 x - 1, 2 y + 1, 3 y - 1, along the
+// axis the side's distance is measured on (gl_lean.vert's).
+uint edge_dir(vec2 pa, vec2 pb, vec2 inside) {
+  vec2 s = pb - pa, n = vec2(-s.y, s.x);
+  if (dot(n, inside - pa) < 0.0) n = -n;   // towards the triangle
+  return abs(s.x) >= abs(s.y) ? (n.y < 0.0 ? 2u : 3u) : (n.x < 0.0 ? 0u : 1u);
 }
 void poly_out(GpuPoly p) {
   uint pa = (p.attr >> 16) & 0x1Fu;
@@ -164,7 +173,16 @@ void main() {
     // the fan's triangle, and a polygon seen nearly edge-on has silhouette pixels in a triangle that does not own
     // the outline side: two and three pixels "inside", and the outline had gaps (the left of every sphere in
     // BlocksDS's edge-marking example). A polygon whose texture cuts nothing out: every pixel may be marked.
-    if ((p.flags & DS_PF_TEX_ALPHA) == 0u) v_edge = vec3(0.0);
+    // A frame that blends edges (DS_FF2_EDGE_AA) keeps the distances of every polygon, and says which sides are the
+    // outline and which neighbour lies across each; lean.frag's marking then goes by the texture's bit instead.
+    uint ew = (p.flags & DS_PF_TEX_ALPHA) != 0u ? 0x100u : 0u;
+    // Not a side that runs along a row or a column: the DS's vertices are on whole pixels and such a side covers
+    // its pixels whole, where this one, at a fraction, would cover part of them (a sprite's quad, a line of text).
+    if ((pc.f.flags2 & DS_FF2_EDGE_AA) != 0u)
+      ew |= (edge_dir(eb, ec, ea) << 9) | (edge_dir(ea, ec, eb) << 11) | (edge_dir(ea, eb, ec) << 13) |
+            ((sa.x != 0.0 && sa.y != 0.0) ? 0x8000u : 0u) | ((!cfan && tri == last && sb.x != 0.0 && sb.y != 0.0) ? 0x10000u : 0u) | ((!cfan && tri == 0u && sc2.x != 0.0 && sc2.y != 0.0) ? 0x20000u : 0u);
+    else if ((p.flags & DS_PF_TEX_ALPHA) == 0u) v_edge = vec3(0.0);
+    v_tex.w |= int(ew);
   }
   v_rgb = vec3(float(vt.r), float(vt.g), float(vt.b));
   v_st = vec2(float(vt.s), float(vt.t)) - st_off;

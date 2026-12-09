@@ -297,7 +297,7 @@ int main(int argc, char** argv) {
   bool rtc_host = false;              // --rtc-host: free-running clock seeded from the wall
   const char* fw_override = nullptr;  // --firmware-override: sidecar of changed firmware pages
   bool dsi_user_sync = false;         // --dsi-user-sync: the owner's settings between it and the NAND's TWLCFG
-  bool no_aa = false;
+  bool no_aa = false, aa_ds = false;
   const char* colour = nullptr;   // --colour
   bool frames_given = false;
   const char* cheat_db = nullptr;      // a usrcheat.dat to load this ROM's codes from
@@ -419,6 +419,7 @@ int main(int argc, char** argv) {
     else if (flag("--dsi-user-sync")) dsi_user_sync = true;                      // with --firmware-override and --dsi-persist: sync the owner's settings with TWLCFG, as the SDL frontend's emu.dsi_user_sync
     else if (arg("--colour")) colour = argv[++i];                            // colour correction (video.colour): off | nds | nds_lite; shows in --dump-frames / --hash
     else if (flag("--no-aa")) no_aa = true;                                  // 3D anti-aliasing off (Renderer3D::set_aa); inexact, for measurement
+    else if (flag("--aa-ds")) aa_ds = true;                                  // the GPU raster's anti-aliasing is the DS's edge blend at 1x (video.aa = ds), not MSAA
     else if (flag("--aa-enhanced")) no_aa = false;                           // the old enhanced mode: plain anti-aliasing, as --aa on the SDL frontend
     else if (arg("--gpu3d-scale")) gpu3d_scale2 = std::clamp(static_cast<ds::u32>(std::atof(argv[++i]) * 2.0 + 0.25), 2u, 8u);   // the GPU raster at N (1, 1.5 ... 4) times the DS's resolution; the composite here reads its 1x record
     else if (flag("--gpu3d")) gpu3d = true;   // the 3D layer on the GPU (Renderer3D::set_gpu, gpu_raster.h: Vulkan, else OpenGL ES); declines to the CPU without a driver
@@ -622,7 +623,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "note: DSi-capable ROM without --bios9i/--bios7i: running as a DS\n");
     }
   }
-  nds.gpu3d.renderer().set_aa(!no_aa);
+  nds.gpu3d.renderer().set_aa(!no_aa, aa_ds);
   if (colour) {
     ds::gpu::ColourProfile cp;
     if (!ds::gpu::parse_colour_profile(colour, cp)) { std::fprintf(stderr, "--colour: unknown profile %s (off | nds | nds_lite)\n", colour); return 2; }

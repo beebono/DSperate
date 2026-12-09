@@ -29,13 +29,13 @@ layout(location = 10) in mediump float v_fogp;                // ... W-buffer mo
 // per pixel, and unpacking the record's fields was 6% of a 4x frame.
 layout(location = 6) flat in ivec4 v_pb;   // the texcoord range: s and t min, s and t max
 layout(location = 8) flat in ivec4 v_tex;  // arena offset, width, blend mode | alpha << 2 | fog bit << 7 | textured << 8, the edge-marking word's low bits
-#ifndef DS_EARLY
 layout(location = 9) noperspective in vec3 v_edge;   // under 1 within a DS pixel of a side that is the polygon's outline (lean.vert)
-#endif
 layout(location = 7) flat in ivec4 v_wrap; // the texture wrap: the mask of s and t, the mirror's fold (lean.vert)
 #define DS_WRAP_VARY v_wrap
 layout(location = 0) out vec4 o_col;
-layout(location = 1) out float o_fog;   // the polygon's fog bit; blended with MIN so a pixel keeps fog only if every layer had it (the DS rule)
+// r: the polygon's fog bit; blended with MIN so a pixel keeps fog only if every layer had it (the DS rule).
+// g: the edge blend's code (ds_eaa below), where the attachment has the channel; written by the opaque passes alone.
+layout(location = 1) out vec2 o_fog;
 // Edge marking's word (lean_mark.frag reads it), kept by the opaque passes
 // only. Without the attachment the write goes nowhere.
 layout(location = 2) out uvec4 o_id;   // r: id, fog bit << 6, edge << 7; g, b, a: the DS depth >> 1 (vk_lean.cpp kIdFormat)
@@ -75,6 +75,12 @@ layout(constant_id = 7) const bool ds_msr = false;
 layout(constant_id = 8) const bool ds_wdepth = false;
 // The pipelines of a frame fogged by vertex (vk_lean.cpp Impl::vfog, pipe_vf). False: none of the fog's code, and its varying unread.
 layout(constant_id = 9) const bool ds_vfog = false;
+// The DS's edge anti-aliasing at 1x (vk_lean.cpp Impl::edge; video.aa = ds): in a frame where the game has it on
+// (DS_FF2_EDGE_AA) an opaque pixel within a DS pixel of its polygon's outline leaves a code beside the fog flag:
+// the way across the nearest outline side << 4 (lean.vert edge_dir) | 1 + the distance in fourteenths of a pixel.
+// Under half a pixel the polygon covers the pixel for half and that distance more, and lean_crack.frag gives the
+// rest to the pixel across; the farther ones are there to tell the other side of an edge two polygons share.
+layout(constant_id = 10) const bool ds_eaa = false;
 #include "ds_shade.glsl"
 
 
@@ -175,7 +181,19 @@ void main() {
     o_col = vec4(c, float(ds_raw ? (max(uint(alpha), dab) | dfog) : max(uint(ab), dab))) * (1.0 / 255.0);
   }
 #endif
-  o_fog = float(fogbit);
+  float ecode = 0.0;
+#if !defined(DS_FETCH) && !(defined(DS_ALPHA_SEL) && DS_ALPHA_SEL == 2)
+  if (ds_eaa && (pc.f.flags2 & DS_FF2_EDGE_AA) != 0u) {
+    int ew = v_tex.w;
+    vec3 e = vec3((ew & 0x8000) != 0 ? v_edge.x : 8.0, (ew & 0x10000) != 0 ? v_edge.y : 8.0, (ew & 0x20000) != 0 ? v_edge.z : 8.0);
+    float ed = min(e.x, min(e.y, e.z));
+    if (ed < 1.0) {
+      int side = (e.x <= e.y && e.x <= e.z) ? 0 : (e.y <= e.z ? 1 : 2);
+      ecode = float((((ew >> (9 + 2 * side)) & 3) << 4) | (1 + int(clamp(ed, 0.0, 0.9999) * 14.0))) * (1.0 / 255.0);
+    }
+  }
+#endif
+  o_fog = vec2(float(fogbit), ecode);
   // Edge marking (lean_mark.frag): the polygon's id, fog bit, whether the pixel is one of the polygon's edge and
   // its DS depth less a bit, where a frame marks edges. A translucent polygon that writes depth keeps the depth
   // bytes alone (the pipeline's write mask).
@@ -189,7 +207,7 @@ void main() {
 #ifdef DS_EARLY
     const uint edge_bit = 0x80u;
 #else
-    uint edge_bit = any(lessThan(v_edge, vec3(1.0))) ? 0x80u : 0u;
+    uint edge_bit = ((v_tex.w & 0x100) == 0 || any(lessThan(v_edge, vec3(1.0)))) ? 0x80u : 0u;
 #endif
     o_id = uvec4((uint(v_tex.w) & 0x7Fu) | edge_bit, dq & 255u, (dq >> 8) & 255u, dq >> 16);
   } else o_id = uvec4(0u);

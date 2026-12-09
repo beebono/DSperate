@@ -70,8 +70,11 @@ public:
   // coverage, pixel-stack push, under-layer depth test, or AA blend.
   // video.aa: the hardware's edge blend on the CPU raster (when the game asks
   // for it), 4x MSAA on the GPU raster. Coordinator only.
-  void set_aa(bool on);
+  // `edge` (video.aa = ds): the GPU raster's is the DS's own edge blend at 1x,
+  // in place of MSAA (gpu_raster.h). The CPU raster's is the same either way.
+  void set_aa(bool on, bool edge = false);
   bool aa() const { return aa_; }
+  bool aa_edge() const { return aa_ && aa_edge_; }
   // --dump-gpu-frame: write NDS frame `frame`'s polygon list in the GPU raster's layout
   // (vk_dump.h) to `path`; the frame is drawn on the CPU as usual.
   void set_gpu_dump(const char* path, u64 frame) { gpu_dump_path_ = path; gpu_dump_frame_ = frame; }
@@ -245,6 +248,7 @@ private:
   const RenderState* rs_ = nullptr;
   bool game_aa_ = false;                  // AA blend runs (game asked and aa_ allows)
   bool aa_ = true, aa_rendered_ = true;   // aa_rendered_: the setting the kept frame was drawn with
+  bool aa_edge_ = false;                  // set_aa's edge
   // rs_->dispcnt with bit 4 cleared when AA is off: kills the whole under
   // layer for the frame (AA blend, under-layer depth test, translucent plot,
   // fog, shadow stencil bit 2's under-layer writes).
@@ -437,6 +441,7 @@ private:
   std::unique_ptr<Raster3D> lean_retired_;   // the Lean gpu_rebuild() replaced, kept one frame for readers of its record
   u32 gpu_scale2_ = 2, lean_scale2_ = 2;   // set_gpu_scale2; the scale lean_ was created for (half units)
   bool lean_aa_ = false;   // the AA setting lean_ was created for (msaa() is what the device granted)
+  bool lean_edge_ = false; // ... and aa_edge()
   void gpu_rebuild();
   // The GPU submit (command recording + queue call, ~0.9 ms) runs on its own
   // thread, off the emulation thread: gpu_submit() fills the staging buffers

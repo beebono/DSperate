@@ -318,9 +318,14 @@ R"(# DSperate settings. Command-line flags override this file. Two files next
 # chunky_threshold = 180        # extreme only: luma distance (0..255) an outlier needs to win over the mean
 # chunky_cell = auto            # panel pixels per cell: auto (4..16, whatever divides the screen) | pair
                                 # (2x2 DS pixels) | N (N, or the nearest smaller size, that divides the screen)
-# aa = false                    # 3D anti-aliasing. true: on the CPU raster the DS's own edge blend
-                                # (edge pixels blended by coverage, where the game turns it on); on the
-                                # GPU raster 4x MSAA under Vulkan, none under OpenGL ES.
+# aa = false                    # 3D anti-aliasing: false | true | ds. true: on the CPU raster the DS's own
+                                # edge blend (edge pixels blended by coverage, where the game turns it
+                                # on); on the GPU raster 4x MSAA under Vulkan, on every edge of every
+                                # frame, and under OpenGL ES an edge blend where the game turns it on.
+                                # ds: as true, but the Vulkan raster at 1x does as the DS does too: no
+                                # MSAA, and where the game turns it on an opaque polygon's edge pixels
+                                # are blended with the pixel across the edge by how much of the pixel
+                                # the polygon covers (above 1x: MSAA as with true).
                                 # The older words accurate / enhanced / smooth read as true
 # gpu3d = false                 # draw the 3D layer on the GPU at 1x: Vulkan, else OpenGL ES 3.1 (a
                                 # device without Vulkan, such as the RG35XX SP). The polygon list goes

@@ -149,6 +149,10 @@ struct GpuFrame {
 // The Vulkan raster's direct output (vk_lean.cpp Impl::vfog): the frame's fog is in the polygons' own draws, its density
 // worked out at each vertex and interpolated, and nothing fogs afterwards.
 #define DS_FF2_VFOG    0x40u
+// The DS's own edge anti-aliasing on the Vulkan raster at 1x (video.aa = ds; vk_lean.cpp Impl::edge), in a frame
+// where the game has it on: the opaque passes leave each edge pixel's distance from its polygon's outline and the
+// way across it beside the fog flag, and the crack fill's pass blends the pixel with the one across.
+#define DS_FF2_EDGE_AA 0x80u
 #define DS_FF2_EDGEMARK 0x8u  // the draw leaves each pixel's front opaque polygon id, fog bit and depth for the edge marking pass (lean_mark.frag)
 
 // Render state too large for push constants (fog table, edge colours, toon

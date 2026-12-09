@@ -39,6 +39,15 @@ uint decode_alpha(uint ab) { return ab < 4u ? 0u : min(31u, (ab + 4u) / 8u - 1u)
 // The crack fill (vk_lean.cpp, Impl::crack; lean_crack.frag reads these and takes them off): what was drawn on the
 // pixel, before the fog, in the word's top bits: 29 every sample at alpha 31, 30 every sample drawn, 31 any drawn.
 layout(constant_id = 2) const bool ds_crack = false;
+// The edge blend's code (lean.frag ds_eaa; one sample, vk_lean.cpp Impl::edge): from the fog attachment's second
+// channel into the two bits above each colour channel of the word, for lean_crack.frag, which blends and drops it.
+layout(constant_id = 3) const bool ds_eaa = false;
+uint edge_code() {
+#if NSAMPLES == 1
+  if (ds_eaa) { uint e = uint(round(LOAD(ms_fog, 0).g * 255.0)); return ((e & 3u) << 6) | (((e >> 2) & 3u) << 14) | (((e >> 4) & 3u) << 22); }
+#endif
+  return 0u;
+}
 uint crack_flags(uint nd, uint nf) {
   if (!ds_crack) return 0u;
   return (nf == uint(NSAMPLES) ? 0x20000000u : 0u) | (nd == uint(NSAMPLES) ? 0x40000000u : 0u) | (nd != 0u ? 0x80000000u : 0u);
@@ -137,5 +146,5 @@ void main() {
   uvec3 m = (acc + n / 2u) / n;
   uint r = min(m.r, 63u), g = min(m.g, 63u), b = min(m.b, 63u);
   uint a5 = min((asum + uint(NSAMPLES / 2)) / uint(NSAMPLES), 31u);
-  o_word = r | (g << 8) | (b << 16) | (a5 << 24) | crack_flags(nd, nf);
+  o_word = r | (g << 8) | (b << 16) | (a5 << 24) | crack_flags(nd, nf) | (nd != 0u ? edge_code() : 0u);
 }

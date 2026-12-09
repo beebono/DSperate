@@ -97,7 +97,7 @@ private:
 // Vulkan first (the reference backend, and on the RG DS Plus the one that
 // shares the device with the present), then OpenGL ES. DS_GPU3D_API=vk|gles
 // tries one alone; null is the raster above.
-std::unique_ptr<Raster3D> Raster3D::create(bool aa, u32 scale2, std::string* why) {
+std::unique_ptr<Raster3D> Raster3D::create(bool aa, u32 scale2, std::string* why, bool edge) {
   const char* e = std::getenv("DS_GPU3D_API");
   const bool forced = e && *e;
   const bool want_vk = !forced || !std::strcmp(e, "vk") || !std::strcmp(e, "vulkan");
@@ -107,7 +107,7 @@ std::unique_ptr<Raster3D> Raster3D::create(bool aa, u32 scale2, std::string* why
   if (want_vk) {
     std::shared_ptr<vk::Device> dev = vk::Device::shared(&wv);
     if (dev) {
-      std::unique_ptr<vk::Lean> l = vk::Lean::create(dev, aa, &wv, std::clamp(scale2, 2u, 8u));
+      std::unique_ptr<vk::Lean> l = vk::Lean::create(dev, aa, &wv, std::clamp(scale2, 2u, 8u), aa && edge);
       if (l && l->ready()) return l;
     }
   }
@@ -119,13 +119,13 @@ std::unique_ptr<Raster3D> Raster3D::create(bool aa, u32 scale2, std::string* why
   return nullptr;
 }
 
-bool Raster3D::warm(bool aa, u32 scale2) {
+bool Raster3D::warm(bool aa, u32 scale2, bool edge) {
   const char* e = std::getenv("DS_GPU3D_API");
   if (e && *e && std::strcmp(e, "vk") != 0 && std::strcmp(e, "vulkan") != 0) return false;
   std::string why;
   std::shared_ptr<vk::Device> dev = vk::Device::shared(&why);
   if (!dev) return false;
-  std::unique_ptr<vk::Lean> l = vk::Lean::create(dev, aa, &why, std::clamp(scale2, 2u, 8u));
+  std::unique_ptr<vk::Lean> l = vk::Lean::create(dev, aa, &why, std::clamp(scale2, 2u, 8u), aa && edge);
   if (!l || !l->ready()) return false;
   l->wait_pipelines();   // the set built on a thread too
   return true;

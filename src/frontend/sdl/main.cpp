@@ -224,7 +224,9 @@ const char* kUsage =
     "                  | exact (melonDS's per-access model) | turbo (fast, the ARM9 charged less than\n"
     "                  the console's: smoother where a game drops frames, may break others); emu.timing\n"
     "  --aa / --no-aa  3D anti-aliasing (video.aa, off by default): the DS's own edge blend on the\n"
-    "                  CPU raster; 4x MSAA on the GPU raster under Vulkan, none under OpenGL ES\n"
+    "                  CPU raster; on the GPU raster 4x MSAA under Vulkan, an edge blend under OpenGL ES\n"
+    "  --aa-ds         video.aa = ds: as --aa, with the Vulkan raster's the DS's edge blend at 1x too\n"
+    "                  (where the game turns it on, an edge pixel blended with the one across the edge)\n"
     "  --gpu3d / --no-gpu3d  the 3D layer drawn on the GPU (video.gpu3d, off by default): Vulkan,\n"
     "                  else OpenGL ES 3.1; the CPU raster where neither works\n"
     "  --gpu3d-scale N the GPU raster's 3D at N times the DS's resolution, 1 to 4 by halves (1.5, 2.5 ...;\n"
@@ -352,13 +354,15 @@ std::string save_path(const std::string& rom, const std::string& dir) {
 // file there is, else the player picks.
 std::string strip_ext(const std::string& p) { return p.substr(0, p.size() - 4); }
 
-// video.aa: false / true. On the GPU raster true is 4x MSAA; the CPU raster
-// shows the hardware's blend. The older mode words still read: accurate /
+// video.aa: false / true / ds. On the GPU raster true is 4x MSAA and ds the
+// DS's own edge blend at 1x (MSAA above it); the CPU raster shows the
+// hardware's blend for both. The older mode words still read: accurate /
 // enhanced / smooth as on, off as off.
+bool aa_ds(const std::string& v) { return v == "ds"; }
 bool aa_on(const std::string& v) {
-  return v == "true" || v == "1" || v == "yes" || v == "on" || v == "accurate" || v == "enhanced" || v == "smooth";
+  return v == "true" || v == "1" || v == "yes" || v == "on" || v == "accurate" || v == "enhanced" || v == "smooth" || aa_ds(v);
 }
-void apply_aa(NDS& nds, const std::string& v) { nds.gpu3d.renderer().set_aa(aa_on(v)); }
+void apply_aa(NDS& nds, const std::string& v) { nds.gpu3d.renderer().set_aa(aa_on(v), aa_ds(v)); }
 void apply_colour(NDS& nds, const std::string& v) {
   ds::gpu::ColourProfile p;
   if (!ds::gpu::parse_colour_profile(v, p)) std::fprintf(stderr, "video.colour: unknown profile '%s' (off | nds | nds_lite), off\n", v.c_str());
@@ -1883,6 +1887,7 @@ static int run(int argc, char** argv) {
     else if (flag("--frameskip-capture")) cli.set("emu.frameskip_capture", "true");
     else if (flag("--no-frameskip-capture")) cli.set("emu.frameskip_capture", "false");
     else if (flag("--aa")) cli.set("video.aa", "true");
+    else if (flag("--aa-ds")) cli.set("video.aa", "ds");
     else if (flag("--aa-enhanced")) cli.set("video.aa", "true");   // the old enhanced mode: now plain --aa
     else if (flag("--no-aa")) cli.set("video.aa", "false");
     else if (flag("--gpu3d")) cli.set("video.gpu3d", "true");
@@ -2619,9 +2624,10 @@ sdl_ready:
     const ds::sdl::OffRealtime off_rt;   // the worker inherits it
     std::atomic<bool> done{false};
     std::thread worker([&] {
-      ds::gpu::Raster3D::warm(aa, scale2);
-      if (scale2 >= 5) ds::gpu::Raster3D::warm(aa, 4);
-      if (scale2 >= 3) ds::gpu::Raster3D::warm(aa, 2);
+      const bool edge = aa && nds.gpu3d.renderer().aa_edge();   // video.aa = ds: the 1x raster's own set
+      ds::gpu::Raster3D::warm(aa, scale2, edge);
+      if (scale2 >= 5) ds::gpu::Raster3D::warm(aa, 4, edge);
+      if (scale2 >= 3) ds::gpu::Raster3D::warm(aa, 2, edge);
       done = true;
     });
     const Uint32 start = SDL_GetTicks();
@@ -2825,7 +2831,7 @@ sdl_ready:
   Session session;
   session.open(nds, cfg, rom_path, save_arg);
 
-  cfg.set("video.aa", aa_on(cfg.str("video.aa", "false")) ? "true" : "false");
+  cfg.set("video.aa", aa_ds(cfg.str("video.aa", "false")) ? "ds" : aa_on(cfg.str("video.aa", "false")) ? "true" : "false");
   apply_aa(nds, cfg.str("video.aa", "false"));
   apply_colour(nds, cfg.str("video.colour", "off"));
   if (!boot_firmware || nds.dsi) nds.setup_direct_boot();   // on a DSi this is the NAND boot
@@ -4125,8 +4131,9 @@ sdl_ready:
     }
     if (is("video.aa")) {
       ds::gpu::Renderer3D& r3 = nds.gpu3d.renderer();
-      if (*r3.gpu_api() && aa_on(v) != r3.aa()) warm_gpu3d(aa_on(v), gpu3d_scale2, true);   // the raster is rebuilt for it at the next frame
+      const bool was = r3.aa(), was_edge = r3.aa_edge();
       apply_aa(nds, v);
+      if (*r3.gpu_api() && (r3.aa() != was || r3.aa_edge() != was_edge)) warm_gpu3d(r3.aa(), gpu3d_scale2, true);   // the raster is rebuilt for it at the next frame
       return;
     }
     if (is("video.colour")) { apply_colour(nds, v); return; }

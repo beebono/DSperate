@@ -35,16 +35,20 @@ public:
   virtual ~Raster3D() = default;
   // `aa`: video.aa for the GPU raster (4x MSAA on Vulkan where the device
   // has it).
+  // `edge`: with aa, the DS's own edge anti-aliasing in place of MSAA at 1x
+  // (video.aa = ds): where the game has it on, an opaque polygon's edge
+  // pixels blended with the pixel across the edge by how much of the pixel
+  // the polygon covers. The OpenGL ES raster's aa is that already.
   // `scale2`: the 3D image at 128 * scale2 x 96 * scale2, in half units (2-8:
   // 1x, 1.5x ... 4x), for a compositor that takes it as an image (layer());
   // the record read here stays 256x192. A backend that hands no image over
   // draws at 1x whatever is asked (scale2()).
-  static std::unique_ptr<Raster3D> create(bool aa, u32 scale2, std::string* why = nullptr);
+  static std::unique_ptr<Raster3D> create(bool aa, u32 scale2, std::string* why = nullptr, bool edge = false);
   // Builds the Vulkan raster for these settings and lets it go, so its pipelines are in the device's pipeline
   // cache (and the cache's file) and the create() that follows is quick: the first build of a setting compiles
   // every shader, seconds on the Mali-G52. For a thread of its own while the frontend says what is going on.
   // False where there is no Vulkan raster to build (the OpenGL ES raster keeps no cache: nothing to warm).
-  static bool warm(bool aa, u32 scale2);
+  static bool warm(bool aa, u32 scale2, bool edge = false);
 
   virtual bool ready() const = 0;
   virtual const char* api() const = 0;   // "Vulkan" / "OpenGL ES"
