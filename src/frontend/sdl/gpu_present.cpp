@@ -693,11 +693,13 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
       u64 h0 = kh, h1 = kh ^ 0x9E3779B97F4A7C15ull, h2 = kh + 0xC2B2AE3D27D4EB4Full, h3 = ~kh;
       size_t i = 0;
       for (; i + 8 <= words; i += 8) {
-        u64 x[4]; std::memcpy(x, w + i * 4, sizeof x);
-        h0 = (h0 ^ x[0]) * 0x9E3779B97F4A7C15ull; h0 ^= h0 >> 29;
-        h1 = (h1 ^ x[1]) * 0xC2B2AE3D27D4EB4Full; h1 ^= h1 >> 31;
-        h2 = (h2 ^ x[2]) * 0x165667B19E3779F9ull; h2 ^= h2 >> 27;
-        h3 = (h3 ^ x[3]) * 0xD6E8FEB86659FD93ull; h3 ^= h3 >> 32;
+        // Four loads of their own: as one 32-byte copy GCC took the words through a vector register and the stack.
+        u64 x0, x1, x2, x3;
+        std::memcpy(&x0, w + i * 4, 8); std::memcpy(&x1, w + i * 4 + 8, 8); std::memcpy(&x2, w + i * 4 + 16, 8); std::memcpy(&x3, w + i * 4 + 24, 8);
+        h0 = (h0 ^ x0) * 0x9E3779B97F4A7C15ull; h0 ^= h0 >> 29;
+        h1 = (h1 ^ x1) * 0xC2B2AE3D27D4EB4Full; h1 ^= h1 >> 31;
+        h2 = (h2 ^ x2) * 0x165667B19E3779F9ull; h2 ^= h2 >> 27;
+        h3 = (h3 ^ x3) * 0xD6E8FEB86659FD93ull; h3 ^= h3 >> 32;
       }
       const unsigned char* const tail = w + i * 4;
       for (size_t j = 0, rem = words & 7; j < rem; ++j) { u32 x; std::memcpy(&x, tail + j * 4, 4); h0 = (h0 ^ x) * 0x9E3779B97F4A7C15ull; h0 ^= h0 >> 29; }
