@@ -939,32 +939,71 @@ template <class S> void Gpu3D::stream_polys_t(S& s, const GeomStream& g) {
   // and the 6144 ran out at 1536 quads, polygons the hardware draws.
   u32 prev_stream[4] = {}, prev_viewport = 0, prev_n = 0;
   u16 prev_vram[4] = {};
+  // Each recorded vertex into clip space once, not once per polygon that names it (a strip's vertices are named by
+  // two or three): the arithmetic of submit_vertex, lane for lane.
+  struct Xv { s32 pos[4]; u32 oc; };
+  static thread_local std::vector<Xv> xv;
+  static const bool per_poly = std::getenv("DS_GEOM_XFORM_PER_POLY") != nullptr;   // as before, for A/B
+  const size_t nxv = per_poly ? 0 : g.verts.size();
+  if (xv.size() < nxv) xv.resize(nxv);
+  auto transform = [&g, per_poly = per_poly](const GeomStream::Vert& gv, Xv& o) {
+    const std::array<s32, 16>& m = g.clip[gv.mtx];
+    const s32 xs = static_cast<s16>(gv.xy & 0xFFFF), ys = static_cast<s16>(gv.xy >> 16);
+#if DSPERATE_NEON
+    if (!per_poly) {
+    const int32x4_t r0 = vld1q_s32(m.data() + 0), r1 = vld1q_s32(m.data() + 4), r2 = vld1q_s32(m.data() + 8), r3 = vld1q_s32(m.data() + 12);
+    const int32x4_t q0 = vdupq_n_s32(xs), q1 = vdupq_n_s32(ys), q2 = vdupq_n_s32(static_cast<s32>(gv.z)), q3 = vdupq_n_s32(0x1000);
+    int64x2_t lo = vmull_s32(vget_low_s32(r0), vget_low_s32(q0));
+    int64x2_t hi = compat::mull_high_s32(r0, q0);
+    lo = vmlal_s32(lo, vget_low_s32(r1), vget_low_s32(q1)); hi = compat::mlal_high_s32(hi, r1, q1);
+    lo = vmlal_s32(lo, vget_low_s32(r2), vget_low_s32(q2)); hi = compat::mlal_high_s32(hi, r2, q2);
+    lo = vmlal_s32(lo, vget_low_s32(r3), vget_low_s32(q3)); hi = compat::mlal_high_s32(hi, r3, q3);
+    const int32x4_t pp = vcombine_s32(vmovn_s64(vshrq_n_s64(lo, 12)), vmovn_s64(vshrq_n_s64(hi, 12)));
+    vst1q_s32(o.pos, pp);
+    const int32x4_t w = compat::dup_laneq_s32<3>(pp);
+    static const uint32x4_t gt_bits = {1, 4, 16, 0}, lt_bits = {2, 8, 32, 0};
+    o.oc = compat::addv_u32(vorrq_u32(vandq_u32(vcgtq_s32(pp, w), gt_bits), vandq_u32(vcltq_s32(pp, vnegq_s32(w)), lt_bits)));
+    return;
+    }
+#else
+    (void)per_poly;
+#endif
+    const s64 x = xs, y = ys, z = gv.z;
+    for (int c = 0; c < 4; ++c) o.pos[c] = static_cast<s32>((x * m[c] + y * m[4 + c] + z * m[8 + c] + s64{0x1000} * m[12 + c]) >> 12);
+    o.oc = outcode(o.pos);
+  };
+  for (size_t i = 0; i < nxv; ++i) transform(g.verts[i], xv[i]);
   for (const GeomStream::Poly& p : g.polys) {
-    Vertex v[4] = {};
-    const Vertex* src[4];
     const int n = static_cast<int>(p.nverts);
+    Xv own[4];
+    const Xv* x[4];
     unsigned oc_all = 0x3Fu, oc_any = 0;
     for (int k = 0; k < n; ++k) {
+      if (per_poly) { transform(g.verts[p.vtx[k]], own[k]); x[k] = &own[k]; }
+      else x[k] = &xv[p.vtx[k]];
+      oc_all &= x[k]->oc; oc_any |= x[k]->oc;
+    }
+    if (oc_all) continue;
+    // Culling, as submit_polygon.
+    const s32 *const p0 = x[0]->pos, *const p1 = x[1]->pos, *const p2 = x[2]->pos;
+    s64 nx = static_cast<s64>(p0[1] - p1[1]) * (p2[3] - p1[3]) - static_cast<s64>(p0[3] - p1[3]) * (p2[1] - p1[1]);
+    s64 ny = static_cast<s64>(p0[3] - p1[3]) * (p2[0] - p1[0]) - static_cast<s64>(p0[0] - p1[0]) * (p2[3] - p1[3]);
+    s64 nz = static_cast<s64>(p0[0] - p1[0]) * (p2[1] - p1[1]) - static_cast<s64>(p0[1] - p1[1]) * (p2[0] - p1[0]);
+    while ((((nx >> 31) ^ (nx >> 63)) != 0) || (((ny >> 31) ^ (ny >> 63)) != 0) || (((nz >> 31) ^ (nz >> 63)) != 0)) { nx >>= 4; ny >>= 4; nz >>= 4; }
+    const s64 dot = static_cast<s64>(p1[0]) * nx + static_cast<s64>(p1[1]) * ny + static_cast<s64>(p1[3]) * nz;
+    if ((dot < 0 && !(p.attr & (1 << 7))) || (dot > 0 && !(p.attr & (1 << 6)))) { prev_n = 0; continue; }
+    // A polygon that will be emitted: its vertices in the emission's form.
+    Vertex v[4] = {};
+    const Vertex* src[4];
+    for (int k = 0; k < n; ++k) {
       const GeomStream::Vert& gv = g.verts[p.vtx[k]];
-      const std::array<s32, 16>& m = g.clip[gv.mtx];
-      const s64 x = static_cast<s16>(gv.xy & 0xFFFF), y = static_cast<s16>(gv.xy >> 16), z = gv.z;
-      for (int c = 0; c < 4; ++c) v[k].pos[c] = static_cast<s32>((x * m[c] + y * m[4 + c] + z * m[8 + c] + s64{0x1000} * m[12 + c]) >> 12);
-      v[k].oc = outcode(v[k].pos);
+      for (int c = 0; c < 4; ++c) v[k].pos[c] = x[k]->pos[c];
+      v[k].oc = static_cast<u8>(x[k]->oc);
       for (int c = 0; c < 3; ++c) v[k].col[c] = static_cast<s32>(((gv.color >> (8 * c)) & 0x1F) << 12) + 0xFFF;
       v[k].tex[0] = static_cast<s16>(gv.tex & 0xFFFF); v[k].tex[1] = static_cast<s16>(gv.tex >> 16);
       src[k] = &v[k];
-      oc_all &= v[k].oc; oc_any |= v[k].oc;
     }
-    if (oc_all) continue;
     s.cur_polygon_attr_ = p.attr; s.texparam_ = p.texparam; s.texpal_ = p.texpal; s.viewport_ = g.viewports[p.viewport];
-    // Culling, as submit_polygon.
-    const Vertex &v0 = v[0], &v1 = v[1], &v2 = v[2];
-    s64 nx = static_cast<s64>(v0.pos[1] - v1.pos[1]) * (v2.pos[3] - v1.pos[3]) - static_cast<s64>(v0.pos[3] - v1.pos[3]) * (v2.pos[1] - v1.pos[1]);
-    s64 ny = static_cast<s64>(v0.pos[3] - v1.pos[3]) * (v2.pos[0] - v1.pos[0]) - static_cast<s64>(v0.pos[0] - v1.pos[0]) * (v2.pos[3] - v1.pos[3]);
-    s64 nz = static_cast<s64>(v0.pos[0] - v1.pos[0]) * (v2.pos[1] - v1.pos[1]) - static_cast<s64>(v0.pos[1] - v1.pos[1]) * (v2.pos[0] - v1.pos[0]);
-    while ((((nx >> 31) ^ (nx >> 63)) != 0) || (((ny >> 31) ^ (ny >> 63)) != 0) || (((nz >> 31) ^ (nz >> 63)) != 0)) { nx >>= 4; ny >>= 4; nz >>= 4; }
-    const s64 dot = static_cast<s64>(v1.pos[0]) * nx + static_cast<s64>(v1.pos[1]) * ny + static_cast<s64>(v1.pos[3]) * nz;
-    if ((dot < 0 && !(p.attr & (1 << 7))) || (dot > 0 && !(p.attr & (1 << 6)))) { prev_n = 0; continue; }
     if (oc_any != 0) { prev_n = 0; emit_clipped_t(s, src, n, 0, nullptr, 0, dot <= 0); continue; }
     u16 reused[2] = {};
     int shared = 0;
