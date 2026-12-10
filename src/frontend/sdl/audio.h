@@ -3,6 +3,7 @@
 #pragma once
 #include "core/spu/output_filter.h"
 #include "core/spu/spu.h"
+#include "frontend/sdl/alsa_out.h"
 
 #include <SDL2/SDL.h>
 #include <string>
@@ -23,7 +24,9 @@ public:
   bool open(bool native_rate = true);
   u32  rate() const { return rate_; }
   void close();
-  bool active() const { return dev_ != 0; }
+  bool active() const { return dev_ != 0 || alsa_.active(); }
+  // Straight to ALSA from the emulation thread (alsa_out.h), no SDL device and no audio thread.
+  bool direct() const { return alsa_.active(); }
   // Closes the output and opens it on `alsa_pcm` (an ALSA PCM name, for SDL's ALSA driver; empty: its default),
   // keeping a pause: the handheld's headphone jack moving the sound from one sound card to another. A device that
   // will not open is retried as a lost one is.
@@ -98,7 +101,7 @@ public:
   void set_muted(bool m) { muted_ = m; }
   bool muted() const { return muted_; }
   void pause(bool p);       // stop the device and drop what is queued
-  void clear() { if (dev_) SDL_ClearQueuedAudio(dev_); depth_ = -1.0; trim_ = 0.0; }
+  void clear();
 
   // Microphone: default capture device at the SPU rate, mono. Opened
   // separately so --no-audio still records. capture() returns everything
@@ -118,6 +121,20 @@ private:
   static constexpr double DRC_CLAMP = 0.005;     // +/- 0.5 %
   static constexpr double DRC_SMOOTH = 1.0 / 32.0;   // depth EMA, ~0.5 s
   SDL_AudioDeviceID dev_ = 0, cap_ = 0;
+  // The direct ALSA output, used in place of dev_ where SDL's driver is ALSA (DS_AUDIO_SDL=1: SDL's device after
+  // all). Its ring buffer is the queue. What SDL's device held beyond the queue this class measured -- a period
+  // or two inside ALSA -- is kept as `cushion_` frames under the measured depth, so a target means the same
+  // latency and the same slack against a late frame on either path.
+  AlsaOut alsa_;
+  static constexpr u32 CUSHION_48K = 2048;   // frames at 48 kHz: SDL's period, the least its device held
+  u32 cushion_ = 0;
+  bool primed_ = false;      // the stream holds its cushion and target (written as silence when it starts empty)
+  u64 last_push_ = 0;        // SDL_GetPerformanceCounter at the last write, and what was queued after it:
+  u32 last_queued_ = 0;      // how long the device then sat dry is played as silence, as SDL's thread would
+  bool open_out();           // alsa_ or dev_
+  void close_out();
+  u32  out_queued(bool* ran_dry = nullptr);   // bytes, without the cushion
+  void out_write(const s16* frames, size_t n);
   // The output device went away under us (a Bluetooth or USB sink, HDMI unplugged, the daemon restarted): SDL stops
   // the device and nothing queued is ever played. push() notices, closes it and tries the default device again
   // about once a second until one opens.

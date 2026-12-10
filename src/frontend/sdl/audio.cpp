@@ -34,6 +34,21 @@ bool Audio::open(bool native_rate) {
   want.channels = 2;
   want.samples = 2048;      // queue granularity only (no callback); fewer, larger device writes
   want.callback = nullptr;
+  // SDL's ALSA driver polls a full device a thousand times a second (alsa_out.h): ALSA directly instead.
+  const char* cur = SDL_GetCurrentAudioDriver();
+  if (cur && std::strcmp(cur, "alsa") == 0 && !std::getenv("DS_AUDIO_SDL") &&
+      alsa_.open(std::getenv("AUDIODEV"), static_cast<u32>(want.freq))) {
+    rate_ = alsa_.rate();
+    dev_samples_ = alsa_.period_frames();
+    frame_bytes_ = static_cast<u32>(static_cast<u64>(rate_) * 4 * CYCLES_PER_FRAME / ARM9_CLOCK_HZ);
+    cushion_ = static_cast<u32>(static_cast<u64>(CUSHION_48K) * rate_ / 48000);
+    prev_l_ = prev_r_ = 0; phase_ = 0;
+    stats_ = Stats{};
+    primed_ = false;
+    std::fprintf(stderr, "audio: alsa direct, %u Hz, 2 channels, %u-frame buffer, %u-frame period, no audio thread\n",
+                 rate_, alsa_.buffer_frames(), alsa_.period_frames());
+    return true;
+  }
   dev_ = SDL_OpenAudioDevice(nullptr, 0, &want, &got, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
   if (!dev_) { if (!quiet_open_) std::fprintf(stderr, "audio: %s (continuing without sound)\n", SDL_GetError()); return false; }
   rate_ = got.freq > 0 ? static_cast<u32>(got.freq) : spu::Spu::SAMPLE_RATE;
@@ -48,8 +63,32 @@ bool Audio::open(bool native_rate) {
   return true;
 }
 
-bool Audio::reopen(const std::string& alsa_pcm) {
+void Audio::close_out() {
   if (dev_) { SDL_CloseAudioDevice(dev_); dev_ = 0; }
+  alsa_.close();
+}
+
+u32 Audio::out_queued(bool* ran_dry) {
+  if (ran_dry) *ran_dry = false;
+  if (dev_) return SDL_GetQueuedAudioSize(dev_);
+  if (!alsa_.active()) return 0;
+  const u32 q = alsa_.queued(ran_dry);
+  return q > cushion_ ? (q - cushion_) * 4 : 0;
+}
+
+void Audio::out_write(const s16* frames, size_t n) {
+  if (dev_) { SDL_QueueAudio(dev_, frames, static_cast<u32>(n * 4)); return; }
+  if (alsa_.active()) alsa_.write(frames, n);
+}
+
+void Audio::clear() {
+  if (dev_) SDL_ClearQueuedAudio(dev_);
+  if (alsa_.active()) { alsa_.flush(); primed_ = false; }
+  depth_ = -1.0; trim_ = 0.0;
+}
+
+bool Audio::reopen(const std::string& alsa_pcm) {
+  close_out();
   // SDL's ALSA driver opens AUDIODEV when asked for the default device.
   if (alsa_pcm.empty()) unsetenv("AUDIODEV");
   else setenv("AUDIODEV", alsa_pcm.c_str(), 1);
@@ -60,8 +99,8 @@ bool Audio::reopen(const std::string& alsa_pcm) {
 }
 
 void Audio::close_for_sleep() {
-  slept_ = dev_ != 0;
-  if (dev_) { SDL_CloseAudioDevice(dev_); dev_ = 0; }
+  slept_ = active();
+  close_out();
 }
 
 void Audio::open_after_sleep() {
@@ -72,7 +111,7 @@ void Audio::open_after_sleep() {
 }
 
 void Audio::close() {
-  if (dev_) { SDL_CloseAudioDevice(dev_); dev_ = 0; }
+  close_out();
   if (cap_) { SDL_CloseAudioDevice(cap_); cap_ = 0; }
 }
 
@@ -115,7 +154,12 @@ void Audio::push(NDS& nds, bool drop) {
     SDL_CloseAudioDevice(dev_); dev_ = 0;
     lost_ = true; lost_retry_ = 0; depth_ = -1;
   }
-  if (!dev_ && lost_ && ++lost_retry_ >= 60) {
+  if (alsa_.active() && !alsa_.write(nullptr, 0)) {   // a write or a recovery failed for good
+    std::fprintf(stderr, "audio: the output device is gone; waiting for one\n");
+    alsa_.close();
+    lost_ = true; lost_retry_ = 0; depth_ = -1;
+  }
+  if (!active() && lost_ && ++lost_retry_ >= 60) {
     lost_retry_ = 0;
     quiet_open_ = true;
     if (open(native_rate_)) lost_ = false;
@@ -123,21 +167,39 @@ void Audio::push(NDS& nds, bool drop) {
   }
 
   // Measure before queueing: depth is what's left to play, not plus this frame.
-  if (dev_) {
-    const u32 queued = SDL_GetQueuedAudioSize(dev_);
+  if (alsa_.active() && paused_) { nds.spu.drain(); return; }   // SDL's device keeps a paused queue; this one has none
+  const bool have_out = active();
+  if (have_out) {
+    bool ran_dry = false;
+    u32 queued = out_queued(&ran_dry);
+    if (alsa_.active()) {
+      if (!primed_) {
+        // An empty stream (just opened, or flushed) starts at its depth instead of creeping up to it.
+        alsa_.silence(cushion_ + static_cast<size_t>(target_frames_ * frame_bytes_ / 4));
+        primed_ = true;
+        queued = out_queued();
+      } else if (ran_dry) {
+        // The time it sat empty, as silence: what follows then lands where it would have.
+        const double gap = static_cast<double>(SDL_GetPerformanceCounter() - last_push_) / SDL_GetPerformanceFrequency();
+        const double dry = gap * rate_ - last_queued_;
+        if (dry > 0) alsa_.silence(static_cast<size_t>(std::min(dry, rate_ * 0.5)));
+        queued = 0;
+      }
+    }
+    const bool empty = alsa_.active() ? ran_dry : queued == 0;
     const double now = static_cast<double>(queued) / frame_bytes_;
     depth_ = depth_ < 0 ? now : depth_ + (now - depth_) * DRC_SMOOTH;
     if (now > target_frames_ + MAX_FRAMES) over_ = true;
     else if (now <= target_frames_) over_ = false;
     ++stats_.frames;
-    if (queued == 0) ++stats_.dry;
+    if (empty) ++stats_.dry;
     if (now < 0.5) ++stats_.under_half;
     if (now < 1.0) ++stats_.under_one;
     if (now < stats_.min_depth) stats_.min_depth = now;
     if (now > stats_.max_depth) stats_.max_depth = now;
   }
 
-  if (over_ || (drop && (!dev_ || SDL_GetQueuedAudioSize(dev_) > frame_bytes_ * target_frames_))) {
+  if (over_ || (drop && (!have_out || out_queued() > frame_bytes_ * target_frames_))) {
     ++stats_.dropped;
     nds.spu.drain();
     return;
@@ -145,7 +207,7 @@ void Audio::push(NDS& nds, bool drop) {
 
   // Steer the queue back to the target. Positive trim plays out faster than
   // nominal, which drains a deep queue; negative fills a shallow one.
-  if (dev_ && depth_ >= 0) {
+  if (have_out && depth_ >= 0) {
     const double err = depth_ - target_frames_;
     trim_ = err * DRC_GAIN;
     if (trim_ > DRC_CLAMP) trim_ = DRC_CLAMP;
@@ -155,7 +217,7 @@ void Audio::push(NDS& nds, bool drop) {
   s16 buf[2048 * 2];
   size_t n;
   while ((n = nds.spu.take(buf, 2048)) != 0) {
-    if (!dev_) continue;
+    if (!have_out) continue;
     // Always resampled, even at matching rates, since the trim is applied
     // here. Step is input frames per output frame, 16.16.
     const double ratio = in_rate_ / rate_ * speed_ * (1.0 + trim_);
@@ -186,8 +248,9 @@ void Audio::push(NDS& nds, bool drop) {
       const s32 g = static_cast<s32>(static_cast<u64>(gain_q16_) * volume_ / 100);   // Q16
       for (size_t i = 0; i < m * 2; ++i) out[i] = static_cast<s16>((out[i] * g) >> 16);
     }
-    SDL_QueueAudio(dev_, out, static_cast<u32>(m * 4));
+    out_write(out, m);
   }
+  if (alsa_.active()) { last_queued_ = alsa_.queued(); last_push_ = SDL_GetPerformanceCounter(); }
 }
 
 void Audio::set_speed(double factor) {
@@ -215,15 +278,15 @@ void Audio::set_buffer_auto() {
 }
 
 void Audio::queue_silence(double ms) {
-  if (!dev_ || ms <= 0.0) return;
+  if (!active() || ms <= 0.0) return;
   const size_t frames = static_cast<size_t>(ms / 1000.0 * rate_);
   if (!frames) return;
   const std::vector<s16> zero(frames * 2, 0);
-  SDL_QueueAudio(dev_, zero.data(), static_cast<u32>(frames * 4));
+  out_write(zero.data(), frames);
 }
 
 void Audio::auto_tick(bool on_time) {
-  if (!auto_ || !dev_) return;
+  if (!auto_ || !active()) return;
   // Ignore right after a step, and at startup (queue filling from empty
   // would otherwise read as underruns and grow the target needlessly).
   if (auto_settle_ > 0) { --auto_settle_; auto_dry_mark_ = stats_.dry; return; }
@@ -264,12 +327,14 @@ void Audio::set_volume(int percent) {
 
 void Audio::pause(bool p) {
   paused_ = p;
+  if (alsa_.active()) { alsa_.flush(); primed_ = false; over_ = false; depth_ = -1.0; trim_ = 0.0; return; }
   if (!dev_) return;
   SDL_PauseAudioDevice(dev_, p ? 1 : 0);
   if (p) { SDL_ClearQueuedAudio(dev_); over_ = false; depth_ = -1.0; trim_ = 0.0; }
 }
 
 double Audio::queued_frames() const {
+  if (alsa_.active()) return static_cast<double>(const_cast<Audio*>(this)->out_queued()) / frame_bytes_;
   return dev_ ? static_cast<double>(SDL_GetQueuedAudioSize(dev_)) / frame_bytes_ : 0.0;
 }
 
