@@ -17,6 +17,7 @@
 
 #include <cstdio>
 #include <map>
+#include <unordered_map>
 #include <vector>
 #include <algorithm>
 #include <type_traits>
@@ -777,29 +778,36 @@ extern "C" u32 jit_h_exc_return(CpuContext* cpu, u32 target) {
   return (target & ~1u) | ((cpu->hot.cpsr >> 5) & 1u);
 }
 
+// DS_JIT_CENSUS: what the slow accesses are, by CPU, direction and address (I/O by register, the rest by region).
+static std::unordered_map<u64, u64> g_slow_census;
+static inline void slow_census(const CpuContext* cpu, u32 addr, bool store) {
+  if (!g_rt.census) return;
+  const u32 a = (addr >> 24) == 0x04 ? addr : (addr & 0xFF000000u);
+  ++g_slow_census[u64{a} | (u64{store} << 32) | (u64{cpu->which == Cpu::ARM9} << 33)];
+}
 // Slow path (MMIO, unmapped, read-only, code pages); the block charges cost itself.
 extern "C" u32 jit_h_ld8(CpuContext* cpu, u32 addr) {
-  g_rt.stats.slow_accesses++;
+  g_rt.stats.slow_accesses++; slow_census(cpu, addr, false);
   if (u8* p = cpu->page_table.read_ptr(addr)) return *p;
   if ((addr & 0xFF000000) == 0x04000000) return cpu->nds->io.read(cpu->which, addr, 8);
   return cpu->nds->bus.read8(cpu->which, addr);
 }
 extern "C" u32 jit_h_ld16(CpuContext* cpu, u32 addr) {
-  g_rt.stats.slow_accesses++;
+  g_rt.stats.slow_accesses++; slow_census(cpu, addr, false);
   addr &= ~1u;
   if (u8* p = cpu->page_table.read_ptr(addr)) { u16 v; std::memcpy(&v, p, 2); return v; }
   if ((addr & 0xFF000000) == 0x04000000) return cpu->nds->io.read(cpu->which, addr, 16);
   return cpu->nds->bus.read16(cpu->which, addr);
 }
 extern "C" u32 jit_h_ld32(CpuContext* cpu, u32 addr) {
-  g_rt.stats.slow_accesses++;
+  g_rt.stats.slow_accesses++; slow_census(cpu, addr, false);
   addr &= ~3u;
   if (u8* p = cpu->page_table.read_ptr(addr)) { u32 v; std::memcpy(&v, p, 4); return v; }
   if ((addr & 0xFF000000) == 0x04000000) return cpu->nds->io.read(cpu->which, addr, 32);
   return cpu->nds->bus.read32(cpu->which, addr);
 }
 extern "C" void jit_h_st8(CpuContext* cpu, u32 addr, u32 v) {
-  g_rt.stats.slow_accesses++;
+  g_rt.stats.slow_accesses++; slow_census(cpu, addr, true);
   bool code = false;
   if (u8* p = cpu->page_table.write_ptr(addr, &code)) { const u8 b8 = static_cast<u8>(v); if (code) mem::store_code(p, &b8, 1); else *p = b8; }
   else if ((addr & 0xFF000000) == 0x04000000) cpu->nds->io.write(cpu->which, addr, 8, v);
@@ -807,7 +815,7 @@ extern "C" void jit_h_st8(CpuContext* cpu, u32 addr, u32 v) {
   if (cpu->halted) cpu->hot.alerts |= ALERT_HALTED;
 }
 extern "C" void jit_h_st16(CpuContext* cpu, u32 addr, u32 v) {
-  g_rt.stats.slow_accesses++;
+  g_rt.stats.slow_accesses++; slow_census(cpu, addr, true);
   addr &= ~1u;
   bool code = false;
   const u16 h = static_cast<u16>(v);
@@ -817,7 +825,7 @@ extern "C" void jit_h_st16(CpuContext* cpu, u32 addr, u32 v) {
   if (cpu->halted) cpu->hot.alerts |= ALERT_HALTED;
 }
 extern "C" void jit_h_st32(CpuContext* cpu, u32 addr, u32 v) {
-  g_rt.stats.slow_accesses++;
+  g_rt.stats.slow_accesses++; slow_census(cpu, addr, true);
   addr &= ~3u;
   bool code = false;
   if (u8* p = cpu->page_table.write_ptr(addr, &code)) { if (code) mem::store_code(p, &v, 4); else std::memcpy(p, &v, 4); }
@@ -1113,6 +1121,34 @@ void report(std::FILE* out) {
     std::fprintf(out, "[census] instrs_per_entry %.2Lf fallback_pct %.2Lf\n", ex ? gi / ex : 0, gi ? 100 * fb / gi : 0);
     std::fprintf(out, "[census] mem_instrs %.0Lf mem_nzcv_live %.0Lf mem_nzcv_live_pct %.2Lf mem_nzcv_intra %.0Lf mem_nzcv_intra_pct %.2Lf\n", mem, memfl, mem ? 100 * memfl / mem : 0, memfli, mem ? 100 * memfli / mem : 0);
     std::fprintf(out, "[census] instrs_nzcv_live %.0Lf instrs_nzcv_live_pct %.2Lf entries_nzcv_live_at_entry %.0Lf entry_nzcv_live_pct %.2Lf\n", fl, gi ? 100 * fl / gi : 0, efl, ex ? 100 * efl / ex : 0);
+    // Known-address memory accesses (const_track.h), per CPU, execution-weighted.
+    for (int cpu = 0; cpu < 2; ++cpu) {
+      long double single = 0, multi = 0, ck[5] = {}, cks[5] = {}, ckm = 0, gi_c = 0;
+      std::unordered_map<u32, long double> io;
+      for (const DensitySlot& d : g_rt.density_slots) {
+        if (d.arm9 != (cpu == 0)) continue;
+        const long double e = static_cast<long double>(d.execs);
+        gi_c += e * d.n_instrs; single += e * d.n_single; multi += e * d.n_multi; ckm += e * d.ck_multi;
+        for (int k = 0; k < 5; ++k) { ck[k] += e * d.ck[k]; cks[k] += e * d.ck_store[k]; }
+        for (u32 k = 0; k < d.io_n; ++k) io[d.io_addr[k]] += e;
+      }
+      static const char* const kinds[5] = {"literal", "main_ram", "io", "vram_pal_oam", "elsewhere"};
+      std::fprintf(out, "[census] arm%d instrs %.0Lf mem_single %.0Lf mem_multi %.0Lf multi_known_base %.0Lf\n", cpu ? 7 : 9, gi_c, single, multi, ckm);
+      for (int k = 0; k < 5; ++k) std::fprintf(out, "[census] arm%d known_addr %s %.0Lf pct_of_single %.2Lf stores %.0Lf\n", cpu ? 7 : 9, kinds[k], ck[k], single ? 100 * ck[k] / single : 0, cks[k]);
+      std::vector<std::pair<long double, u32>> top;
+      for (const auto& kv : io) top.emplace_back(kv.second, kv.first);
+      std::sort(top.begin(), top.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+      for (size_t k = 0; k < top.size() && k < 14; ++k) std::fprintf(out, "[census] arm%d io %s %08x %.0Lf\n", cpu ? 7 : 9, (top[k].second & 0x80000000u) ? "store" : "load", top[k].second & 0x7FFFFFFFu, top[k].first);
+    }
+    {
+      std::vector<std::pair<u64, u64>> top;
+      u64 all = 0;
+      for (const auto& kv : g_slow_census) { top.emplace_back(kv.second, kv.first); all += kv.second; }
+      std::sort(top.begin(), top.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+      for (size_t k = 0; k < top.size() && k < 40; ++k)
+        std::fprintf(out, "[census] slow arm%d %s %08x %llu %.2f%%\n", (top[k].second >> 33) & 1 ? 9 : 7, (top[k].second >> 32) & 1 ? "store" : "load", static_cast<u32>(top[k].second),
+                     (unsigned long long)top[k].first, all ? 100.0 * static_cast<double>(top[k].first) / static_cast<double>(all) : 0.0);
+    }
     static const char* const lens[6] = {"1-2", "3-4", "5-8", "9-16", "17-32", "33-64"};
     for (int k = 0; k < 6; ++k) std::fprintf(out, "[census] block_len %s entries %.0Lf entries_pct %.2Lf\n", lens[k], len_hist[k], ex ? 100 * len_hist[k] / ex : 0);
     for (int r = 0; r < 16; ++r)

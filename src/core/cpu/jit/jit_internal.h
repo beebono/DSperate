@@ -63,6 +63,13 @@ struct DensitySlot {
   u8  n_mem_flags_intra = 0;// NZCV read later in the block
   u8  n_flags_live = 0;
   bool entry_flags_live = false;
+  // Memory accesses by what the block's own instructions make known of the address (const_track.h).
+  bool arm9 = false;
+  u8  n_single = 0, n_multi = 0;      // single accesses; LDM/STM/PUSH/POP
+  u8  ck[5] = {};                     // singles at a known address: pc-relative literal, main RAM, I/O, VRAM/palette/OAM, elsewhere
+  u8  ck_store[5] = {};               // ... of which stores
+  u8  ck_multi = 0;                   // block transfers with a known base
+  u8  io_n = 0; u32 io_addr[6] = {};  // the known I/O addresses (the first six)
 };
 
 constexpr u32 GUEST_COPY_MAX = 64 * 4;   // max 64 ARM instructions per block

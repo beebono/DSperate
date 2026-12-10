@@ -17,6 +17,7 @@
 #include "core/cpu/jit/a64/convention.h"
 #include "core/cpu/jit/a64/emit.h"
 #include "core/cpu/jit/block_shape.h"
+#include "core/cpu/jit/const_track.h"
 #include "core/cpu/arm_decode.h"
 #include "core/cpu/cpu_cycles.h"
 #include "core/cpu/timing_mode.h"
@@ -2108,6 +2109,8 @@ bool Translator::run() {
   u32 c_mem = 0, c_memfl = 0, c_memfl_intra = 0, c_fl = 0, c_fb = 0;
   u16 c_reads[16] = {}, c_writes[16] = {};
   std::vector<u32> intra_live;   // liveness assuming nothing live at block end
+  DensitySlot c_ck;              // the known-address counts (its ck fields only)
+  ConstState c_known;
   if (census) {
     intra_live.assign(instrs_.size(), 0);
     u32 il = 0;
@@ -2129,6 +2132,20 @@ bool Translator::run() {
       if (mem) { ++c_mem; if (flags_live) ++c_memfl; if (intra_live[i]) ++c_memfl_intra; }
       if (flags_live) ++c_fl;
       if (thumb_ ? thumb_needs_fallback(static_cast<u16>(raw), a9_) : arm_needs_fallback(raw, a9_)) ++c_fb;
+      {
+        auto lit = [&](u32 a, u32& v) { const u8* q = cpu_.page_table.read_ptr(a); if (!q) return false; std::memcpy(&v, q, 4); return true; };
+        const ConstMem cm = thumb_ ? const_step_thumb(c_known, static_cast<u16>(raw), instrs_[i].addr, u.writes, lit) : const_step_arm(c_known, raw, instrs_[i].addr, u.writes, lit);
+        if (cm.mem && cm.multi) { ++c_ck.n_multi; if (cm.known) ++c_ck.ck_multi; }
+        else if (cm.mem) {
+          ++c_ck.n_single;
+          if (cm.known) {
+            const u32 top = cm.addr >> 24;
+            const u32 k = cm.literal ? 0 : top == 0x02 ? 1 : top == 0x04 ? 2 : (top >= 0x05 && top <= 0x07) ? 3 : 4;
+            ++c_ck.ck[k]; if (!cm.load) ++c_ck.ck_store[k];
+            if (k == 2 && c_ck.io_n < 6) c_ck.io_addr[c_ck.io_n++] = cm.addr | (cm.load ? 0u : 0x80000000u);
+          }
+        }
+      }
     }
   }
 
@@ -2153,6 +2170,9 @@ bool Translator::run() {
     dslot_->n_instrs = static_cast<u8>(instrs_.size()); dslot_->n_fallback = static_cast<u8>(c_fb);
     dslot_->n_mem = static_cast<u8>(c_mem); dslot_->n_mem_flags_live = static_cast<u8>(c_memfl); dslot_->n_mem_flags_intra = static_cast<u8>(c_memfl_intra);
     dslot_->n_flags_live = static_cast<u8>(c_fl); dslot_->entry_flags_live = live != 0;
+    dslot_->arm9 = a9_; dslot_->n_single = c_ck.n_single; dslot_->n_multi = c_ck.n_multi; dslot_->ck_multi = c_ck.ck_multi; dslot_->io_n = c_ck.io_n;
+    for (int k = 0; k < 5; ++k) { dslot_->ck[k] = c_ck.ck[k]; dslot_->ck_store[k] = c_ck.ck_store[k]; }
+    for (int k = 0; k < 6; ++k) dslot_->io_addr[k] = c_ck.io_addr[k];
   }
   emit_budget_check(key_);
   // DSi BIOS SHA-1 loop head: try the native loop first.
