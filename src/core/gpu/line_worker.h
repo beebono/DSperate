@@ -2,9 +2,8 @@
 // DSperate - Nintendo DS emulator. Copyright (C) 2026 DSperate contributors.
 //
 // One worker thread that runs a fixed job on request, for engine B's share of
-// display lines while the calling thread renders engine A's. Spins before
-// parking, since per-line dispatch (up to 192/frame) is cheaper than waking
-// a condition variable.
+// display lines while the calling thread renders engine A's. Spins briefly
+// before parking: a dispatch that follows at once is taken without a wake-up.
 #pragma once
 
 #include "core/handoff_stats.h"
@@ -105,8 +104,11 @@ private:
     place_current_thread(role_);
     u32 last = 0;
     for (;;) {
-      // Spin budget before parking (~line gap). DS_LINE_SPIN overrides.
-      static const int kSpin = std::getenv("DS_LINE_SPIN") ? std::atoi(std::getenv("DS_LINE_SPIN")) : 20000;
+      // Spin budget before parking. DS_LINE_SPIN overrides. Short: it was 20000 (about a line's gap), which
+      // kept a worker spinning between the bursts of a game that renders line by line -- 3.6 ms of CPU a
+      // frame for engine A in Golden Sun: Dark Dawn on the RG DS Plus -- to spare the caller a wake-up.
+      // At 200 the process takes 0.4-1.7 ms less CPU a frame and the emulation thread 0-0.7 ms more.
+      static const int kSpin = std::getenv("DS_LINE_SPIN") ? std::atoi(std::getenv("DS_LINE_SPIN")) : 200;
       int spins = kSpin;
       bool slept = false;
       u32 r = req_.load(std::memory_order_acquire);
