@@ -6,6 +6,7 @@
 
 #include <cstring>
 
+#if DSPERATE_DSI_FONTS
 // The directory comes from CMake (DSPERATE_DSI_FONT_DIR), absolute.
 #define DSPERATE_FONT_BLOB(sym, file)          \
   "\t.balign 4\n"                              \
@@ -24,6 +25,9 @@ extern "C" const ds::u8 dsperate_dsi_font_kr_begin[], dsperate_dsi_font_kr_end[]
 
 namespace ds::io {
 
+bool have_builtin_dsi_font() { return true; }
+
+
 FontBlob builtin_dsi_font_view(u8 region) {
   const u8 *b = dsperate_dsi_font_begin, *e = dsperate_dsi_font_end;
   if (region == 4) { b = dsperate_dsi_font_cn_begin; e = dsperate_dsi_font_cn_end; }
@@ -40,6 +44,21 @@ bool is_builtin_font_signature(const u8 sig[0x80]) {
   // The three tables carry the same marker.
   return dsperate_dsi_font_end - dsperate_dsi_font_begin >= 0xA0 && std::memcmp(sig, dsperate_dsi_font_begin, 0x80) == 0;
 }
+
+}  // namespace ds::io
+#else
+// Built without them (DSPERATE_DSI_FONTS=OFF): there is no table of any region.
+namespace ds::io {
+
+bool have_builtin_dsi_font() { return false; }
+FontBlob builtin_dsi_font_view(u8) { return FontBlob{nullptr, 0}; }
+std::vector<u8> builtin_dsi_font(u8) { return {}; }
+bool is_builtin_font_signature(const u8[0x80]) { return false; }
+
+}  // namespace ds::io
+#endif
+
+namespace ds::io {
 
 int font_table_region(const std::vector<u8>& table) {
   if (table.size() < 0xA0) return -1;

@@ -22,6 +22,15 @@ option(DSPERATE_NET      "Build the Wi-Fi transports (local wireless over the LA
 option(DSPERATE_LITE     "Build the SDL frontend as the Lite profile alone (frontend/sdl/features.h): no RetroAchievements either" OFF)
 if(DSPERATE_LITE)
   set(DSPERATE_CHEEVOS OFF)
+  # The data a dropped feature linked in whole (the analog cheat database) goes with its last reader.
+  add_link_options(-Wl,--gc-sections)
+endif()
+# 2 MB of the binary. Without them the menus draw ASCII alone (no translation, '?' for a title's kana) and DSiWare
+# started without a NAND has no system font unless paths.dsi_font names one. Off by default under DSPERATE_LITE.
+if(DSPERATE_LITE)
+  option(DSPERATE_DSI_FONTS "Link in DSperate's own DSi system fonts (the menus' non-ASCII glyphs, the font of a synthesised NAND)" OFF)
+else()
+  option(DSPERATE_DSI_FONTS "Link in DSperate's own DSi system fonts (the menus' non-ASCII glyphs, the font of a synthesised NAND)" ON)
 endif()
 
 # JIT and NEON kernels are gated separately: an ARMv7 host gets NEON kernels

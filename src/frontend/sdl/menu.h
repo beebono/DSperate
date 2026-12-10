@@ -3,6 +3,7 @@
 #pragma once
 #include "core/types.h"
 #include "core/cheat/database.h"
+#include "frontend/sdl/features.h"
 #include "frontend/sdl/settings.h"
 
 #include <string>
@@ -313,7 +314,7 @@ private:
   int  set_row_[5] = {};         // Emulation, VisualFx, Layout, DsOptions, Analog
   mutable int set_top_[5] = {};  // written by draw; scroll depends on canvas rows fitted
   bool have_options() const { return host_ != nullptr; }
-  bool have_states() const { return !net_session_ && states_; }
+  bool have_states() const { return feat::save_states() && !net_session_ && states_; }
   bool states_ = true;   // set_states
   // The settings pages as shown: each table's rows less the ones the host hides (SettingsHost::hidden), made as
   // the Options page opens. Empty: the table itself. And the Options page's own list: the pages with a row left.

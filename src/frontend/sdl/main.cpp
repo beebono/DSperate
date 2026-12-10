@@ -43,6 +43,7 @@
 #include "audio.h"
 #include "config.h"
 #include "features.h"
+#include "core/io/dsi_nand_synth.h"
 #include "display.h"
 #include "input.h"
 #include "lid.h"
@@ -550,6 +551,7 @@ void write_gba_save(NDS& nds, const std::string& path) {
 // framebuffers directly (or `frames`, e.g. Gpu::raw_frame), so
 // grid/chunky/seams/scaler layer are excluded.
 bool write_png(NDS& nds, const std::string& path, const ds::sdl::Display::Layout& shown, const u32* const* frames = nullptr) {
+  if (!ds::sdl::feat::screenshots()) return false;   // nor a state's thumbnail: there are no states either
   using Disp = ds::sdl::Display;
   int w = 0, h = 0;
   nds.gpu.resolve_split3d();   // a frame split for the present's 3D merge: the file gets the whole picture
@@ -846,6 +848,7 @@ void read_cheevos_chunk(ds::state::Reader& r) {
 
 
 bool save_state_file(NDS& nds, const std::string& path, const ds::sdl::Display::Layout& layout) {
+  if (!ds::sdl::feat::save_states()) return false;
   const ds::sdl::OffRealtime off_rt;
   ds::state::Writer w; std::string err;
   if (!nds.save_state(w, err)) { std::fprintf(stderr, "state: cannot save: %s\n", err.c_str()); return false; }
@@ -868,6 +871,7 @@ std::string g_state_refused;
 // False if unusable: the machine is as it was (NDS::load_state puts it back
 // when a load fails part way). `layout` is set only if the state carries one.
 bool load_state_file(NDS& nds, const std::string& path, ds::sdl::Display::Layout& layout, bool& layout_loaded) {
+  if (!ds::sdl::feat::save_states()) { layout_loaded = false; return false; }
   const ds::sdl::OffRealtime off_rt;
   layout_loaded = false;
   std::vector<u8> bytes;
@@ -1934,13 +1938,15 @@ static int run(int argc, char** argv) {
   {
     const size_t slash = global_ini.rfind('/');
     ds::i18n::set_user_dir((slash == std::string::npos ? std::string(".") : global_ini.substr(0, slash)) + "/lang");
-    const std::string lang = cfg.str("ui.language", "auto");
+    // A build without the system fonts (DSPERATE_DSI_FONTS=OFF) has ASCII alone to draw with: English, and no choice of it.
+    const bool glyphs = ds::io::have_builtin_dsi_font();
+    const std::string lang = glyphs ? cfg.str("ui.language", "auto") : std::string("en");
     if (!ds::i18n::set_language(lang))
       std::fprintf(stderr, "lang: no %s translation, so the menus stay in English\n", lang.c_str());
     else if (ds::i18n::language() != "en")
       std::fprintf(stderr, "lang: %s\n", ds::i18n::language().c_str());
     std::vector<ds::sdl::UiLanguage> langs;
-    for (const ds::i18n::Language& l : ds::i18n::languages()) langs.push_back({l.code, l.name});
+    if (glyphs) for (const ds::i18n::Language& l : ds::i18n::languages()) langs.push_back({l.code, l.name});
     ds::sdl::set_ui_languages(langs);
   }
   ds::sdl::set_camera_images(camera_images(cfg));
@@ -3964,6 +3970,7 @@ sdl_ready:
     // A row the profile has no use for, and under Lite one that is switched off for this session too: its
     // menus are the rows that do something.
     bool hidden(const ds::sdl::Setting& s) const override {
+      if (!std::strcmp(s.key, "ui.language") && !ds::io::have_builtin_dsi_font()) return true;   // English alone: nothing to choose
       return ds::sdl::feat::hidden(s) || (ds::sdl::feat::lite() && !enabled(s));
     }
     bool value_allowed(const ds::sdl::Setting& s, const char* value) const override {

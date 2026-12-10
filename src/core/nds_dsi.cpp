@@ -336,8 +336,9 @@ bool NDS::prepare_dsi_hle(const bios::UserSettings& user, std::string* err, std:
         note(dsi_font_path + " is a " + kLayout[have] + " font table; this title needs the " + kLayout[want] + " one and will not find its fonts");
     } else {
       files.font = io::builtin_dsi_font(region.region);
+      if (files.font.empty()) note("no system font: this build has none of its own, so a title that draws with it needs a NAND or a TWLFontTable.dat (paths.dsi_font)");
     }
-    if (io::is_builtin_font_signature(files.font.data())) {
+    if (files.font.size() >= 0x100 && io::is_builtin_font_signature(files.font.data())) {
       crypto::sha1(&files.font[0x80], 0x20, dsi_font_digest);
       dsi_font_hle = true;
     }

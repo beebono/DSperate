@@ -49,6 +49,8 @@ DsiConsoleFiles make_dsi_console_files(const bios::UserSettings& user, const Dsi
 // Korea (5) have tables of their own (resource entries at 3-5/6-8); other regions get the
 // normal three. First 0x80 bytes are a marker where Nintendo's RSA signature would be, checked
 // through DSi BIOS SWI 22h, which NDS::dsi_hle_swi answers for the marker.
+// False in a build without them (DSPERATE_DSI_FONTS=OFF): the views are empty and no signature is the built-in one.
+bool have_builtin_dsi_font();
 std::vector<u8> builtin_dsi_font(u8 region = 1);
 // The same table in place, no copy (the frontend's menu draws from its glyphs, ui_font.h).
 struct FontBlob { const u8* data; size_t size; };

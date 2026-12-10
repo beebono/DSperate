@@ -393,6 +393,7 @@ int Menu::root_item(int row) const {
 }
 
 bool Menu::have_cheats(bool analog) const {
+  if (!feat::cheats()) return false;
   if (codes_) for (const cheat::Code& c : *codes_) if (c.analog == analog) return true;
   return false;
 }
