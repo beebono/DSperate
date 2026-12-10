@@ -1481,7 +1481,7 @@ const char* extra_default(const char* key, bool pad, const ds::sdl::Config& cfg)
 } // namespace
 
 namespace {
-// RESET on a game started from the game list: main() starts the process over.
+// POWER CYCLE and SWAP: main() starts the process over.
 bool g_restart = false;
 // POWER CYCLE / SWAP: the command line main() starts over with instead of its own.
 std::vector<std::string> g_restart_args;
@@ -4667,7 +4667,7 @@ sdl_ready:
 #endif
   // Starting a game from the loader cart's picker (and DS_LAUNCH_AT, which
   // does the same from a script).
-  bool from_list = false;   // the game running was picked from the list: RESET goes back to the firmware
+  bool from_list = false;   // the game running was picked from the list: POWER CYCLE goes back to it
   // Every way out of the menu, and of the session, goes through this. A cheat's enabled flag
   // changes the moment it is toggled, so leaving without it (Reset, Load)
   // runs the code while the stick channel it reads stays off, and a scheme
@@ -4782,6 +4782,9 @@ sdl_ready:
     // --save deliberately not carried over: it pins one file for the command-line ROM.
     launcher = false;
     from_list = true;
+    // The way back to the list, where the console rows are not on already (loader.console = off): RESET restarts
+    // the game, so POWER CYCLE is it.
+    if (!console_rows) menu.set_console_rows(true, 0);
     merge_game_config(nds.cart ? nds.cart->header().game_code : nullptr, pick);
     input.configure(cfg);
     session.open(nds, cfg, pick, nullptr);
@@ -4911,7 +4914,8 @@ sdl_ready:
         if (swap && !ds::sdl::Config::store(global_ini, "loader.console", to_dsi ? "dsi" : "ds"))
           std::fprintf(stderr, "swap: cannot write loader.console to %s\n", global_ini.c_str());
         std::fprintf(stderr, "%s: to the %s\n", what, to_dsi ? "DSi Menu" : "DS menu");
-        g_restart_args = firmware_command_line(argc, argv, rom_argi, to_dsi);
+        // Without the console rows (a game off the list under loader.console = off): the start this one had.
+        if (console_rows || swap) g_restart_args = firmware_command_line(argc, argv, rom_argi, to_dsi);
         g_restart = true;
         input.request_quit();
         break;
@@ -4922,12 +4926,7 @@ sdl_ready:
         if (save_readonly) { std::fprintf(stderr, "reset: not during a replay\n"); break; }
         if (log.writing()) { std::fprintf(stderr, "reset: not while recording\n"); break; }
         apply_cheat_changes();
-        if (from_list) {
-          std::fprintf(stderr, "reset: back to the firmware\n");
-          g_restart = true;
-          input.request_quit();
-          break;
-        }
+        // The game starts over, wherever it was started from (POWER CYCLE is the way back to the console's menu).
         // Same as the power-off path below, but no autosave.
         std::fprintf(stderr, "reset\n");
         flush_save();
@@ -4935,7 +4934,7 @@ sdl_ready:
         if (jit) ds::jit::flush_all();
 #endif
         nds.reset();
-        if (!boot_firmware || nds.dsi) nds.setup_direct_boot();
+        if (!boot_firmware || nds.dsi || from_list) nds.setup_direct_boot();   // a game off the list was booted directly too
         bl_seen = nds.io.backlight();   // a reset's registers are not the console's brightness (see launch_game)
         if (nds.dsi && dsi_title_lo && !dsi_menu) nds.dsi_autoload(dsi_title_lo);
         mp_ever = false;

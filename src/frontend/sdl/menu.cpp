@@ -362,7 +362,7 @@ void Menu::set_cheats(std::vector<cheat::Code>* codes, const std::vector<cheat::
 
 // Hides rows with nothing behind them (cheats with no match, options with no host).
 bool Menu::root_visible(int item) const {
-  // RESET goes with the state rows: it ends a session just as surely.
+  // The state rows go together; RESET and the console rows end a session, which a network session does not allow.
   if (kRoot[item].result == Result::Save || kRoot[item].result == Result::Load || item == kSlotRow)
     return have_states();
   if (kRoot[item].result == Result::Reset) return !net_session_;
