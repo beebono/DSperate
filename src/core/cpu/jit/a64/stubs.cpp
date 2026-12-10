@@ -3,6 +3,7 @@
 //
 // AArch64 stubs and runtime code patches. Stubs are entered by `bl`; literal args
 // follow the bl and are read/skipped via x30. x17 and x30 are free temps in stubs.
+#include <cstdlib>
 #include "core/cpu/jit/jit_internal.h"
 #include "core/cpu/timing_mode.h"
 #include "core/cpu/jit/a64/convention.h"
@@ -275,8 +276,10 @@ void emit_stubs(Runtime& rt) {
     size_t miss = e.cbnz_fwd(4);
     e.lsr_imm(3, 3, 32, true);
     e.add_reg(3, R_ARENA, 3, LSL, 0, true);
+    e.add_imm(3, 3, ENTRY_SKIP, true);    // past the block's refill charge: whoever comes here has paid it
     e.br(3);
     e.bind(miss);
+    const u8* const dispatch_miss = e.cur();
     e.mov(1, 0);
     e.mov(0, R_CTX, true);
     e.mov_imm64(R_FN, reinterpret_cast<u64>(&jit_h_lookup));
@@ -397,16 +400,21 @@ void emit_stubs(Runtime& rt) {
       }
       e.sub_reg(R_BUDGET, R_BUDGET, 5);
     }
-    size_t to_body = e.b_fwd();
+    e.msr_nzcv(17);
+    size_t to_indirect = e.b_fwd();
 
-    // Updates T, charges the refill (w0 = key after); guest flags parked in x17.
-    auto refill_body = [&] {
+    // w0 = target | T -> the key; T into CPSR. No flags touched.
+    auto set_state = [&] {
       size_t is_thumb = e.tbnz_fwd(0, 0);
       e.and_imm(0, 0, ~3u);
       e.bind(is_thumb);
       e.ldr_w(1, R_CTX, OFF_CPSR);
       e.bfi(1, 0, 5, 1);
       e.str_w(1, R_CTX, OFF_CPSR);
+    };
+    // Charges the refill of a jump to the key in w0, computed here: for a target with no translation in the
+    // LUT, whose own entry would have charged it. Guest flags parked in x17.
+    auto refill_body = [&] {
       e.and_imm(2, 0, ~1u);
       if (g_fast_timing) e.movz(3, c == 0 ? g_fast.r9 : g_fast.r7);   // fast timing: a constant refill
       else if (c == 0) {
@@ -448,18 +456,35 @@ void emit_stubs(Runtime& rt) {
       e.msr_nzcv(17);
     };
 
-    // branch_indirect: w0 = target | T
+    // branch_indirect: w0 = target | T. A target in the LUT is entered at its indirect entry, which charges
+    // the refill itself; the probe is the dispatcher's.
     jc.branch_indirect = e.cur();
+    e.bind(to_indirect);
+    set_state();
+    // DS_JIT_REFILL_STUB=1: the refill computed here for every jump, as before the indirect entries (for A/B).
+    static const bool refill_in_stub = std::getenv("DS_JIT_REFILL_STUB") != nullptr;
+    if (refill_in_stub) { e.mrs_nzcv(17); refill_body(); e.b(jc.dispatch); }
+    e.ubfx(2, 0, 1, LUT_BITS);
+    if (c != 0) e.orr_imm(2, 2, static_cast<u32>(LUT_STRIDE / 8));
+    e.ldr_x_reg(3, R_ARENA, 2, true, true);
+    e.eor_reg(4, 3, 0);
+    {
+      size_t miss = e.cbnz_fwd(4);
+      e.lsr_imm(3, 3, 32, true);
+      e.add_reg(3, R_ARENA, 3, LSL, 0, true);
+      e.br(3);
+      e.bind(miss);
+    }
     e.mrs_nzcv(17);
-    e.bind(to_body);
     refill_body();
-    e.b(jc.dispatch);
+    e.b(dispatch_miss);
 
-    // branch_indirect_poll: the same, then the interpreter's per-instruction IRQ
+    // branch_indirect_poll: the refill, then the interpreter's per-instruction IRQ
     // check: an exception return (SUBS pc, lr / MOVS pc) may unmask a pending IRQ,
     // taken before the target's first instruction.
     jc.branch_indirect_poll = e.cur();
     e.mrs_nzcv(17);
+    set_state();
     refill_body();
     {
       std::vector<size_t> leave;

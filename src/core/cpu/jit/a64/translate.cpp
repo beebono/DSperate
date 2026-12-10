@@ -2132,6 +2132,20 @@ bool Translator::run() {
     }
   }
 
+  // The indirect entry (backend::ENTRY_SKIP): the refill of a jump here, charged before the budget test as
+  // the stub that computed it at run time did. What it reads is what a static branch to here bakes.
+  {
+    assert(hot_.size() == 0);
+    if (a9_ && !g_fast_timing) {
+      if (!thumb_) { note_dep(start, mem::Timing::RETIME_CODE); note_dep(start + 4, mem::Timing::RETIME_CODE); }
+      else if (start & 2) { note_dep(start - 2, mem::Timing::RETIME_CODE); note_dep(start + 2, mem::Timing::RETIME_CODE); }
+      else note_dep(start, mem::Timing::RETIME_CODE);
+    }
+    const u32 refill = refill_cycles(cpu_, start, thumb_);
+    assert(refill < 4096);
+    e().sub_imm(R_BUDGET, R_BUDGET, refill);
+    assert(hot_.size() == backend::ENTRY_SKIP);
+  }
   if (rt().density) emit_density_bump();
   if (census && dslot_) {
     for (int r = 0; r < 16; ++r) { dslot_->reg_reads[r] = c_reads[r]; dslot_->reg_writes[r] = c_writes[r]; }

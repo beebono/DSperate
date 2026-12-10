@@ -137,7 +137,15 @@ then to translation. The LUTs sit at the front of the code arena and the arena
 base is pinned in x18, so the probe materialises no constants and the same
 register serves both the probe and the jump to the block: **seven instructions
 on the ARM9, eight on the ARM7** (`ubfx`, `ldr`, `eor`, `cbnz`, `lsr`, `add`,
-`br`). See "The branch LUT" below for the sizing. The budget register holds
+`br`). See "The branch LUT" below for the sizing. On AArch64 the refill is
+not computed by the stub for a target the LUT holds: every block starts with
+its **indirect entry**, one `sub` of the refill of a jump to it (a
+translation-time constant from `refill_cycles`, with the timing dependencies a
+static branch notes), and `Block::entry` and the LUT name that address.
+Everything that has already charged the refill (links, the dispatcher,
+`find_native`, the killed-block redirect) enters at `entry + ENTRY_SKIP`. A
+LUT miss, `branch_indirect_poll` and the fast model's stub still charge at run
+time (`DS_JIT_REFILL_STUB=1`: always, as before). The budget register holds
 `budget - 1`, so every budget test is one `tbnz w8, #31` (the stubs add and
 subtract the one at the C boundary).
 

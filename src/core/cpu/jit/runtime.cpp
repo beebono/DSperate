@@ -157,14 +157,15 @@ void kill_block(JitCpu& jc, Block* b, bool park = true) {
   if (b->dead) return;
   b->dead = true;
   // Linked callers now land in the dispatcher, which revives or retranslates.
-  std::memcpy(b->entry_words, b->entry, backend::ENTRY_PATCH);
+  u8* const entry = b->entry + backend::ENTRY_SKIP;   // nothing reaches the indirect entry once the LUT forgets it
+  std::memcpy(b->entry_words, entry, backend::ENTRY_PATCH);
   if (park) {
     std::vector<Block*>& v = jc.parked[b->key];
     if (v.size() >= PARKED_PER_KEY) v.erase(v.begin());
     v.push_back(b);
   }
-  backend::write_entry_redirect(b->entry, b->key, jc.dispatch);
-  sync_icache(b->entry, backend::ENTRY_PATCH);
+  backend::write_entry_redirect(entry, b->key, jc.dispatch);
+  sync_icache(entry, backend::ENTRY_PATCH);
   const u32 idx = (b->key >> 1) & (LUT_SIZE - 1);
   if (static_cast<u32>(jc.lut[idx]) == b->key) jc.lut[idx] = LUT_EMPTY_KEY;
   jc.blocks.erase(b->key);
@@ -388,8 +389,8 @@ static Block* revive(JitCpu& jc, u32 key) {
     if (!same) continue;
     v.erase(v.begin() + static_cast<std::ptrdiff_t>(k));
     if (v.empty()) jc.parked.erase(it);
-    std::memcpy(b->entry, b->entry_words, backend::ENTRY_PATCH);
-    sync_icache(b->entry, backend::ENTRY_PATCH);
+    std::memcpy(b->entry + backend::ENTRY_SKIP, b->entry_words, backend::ENTRY_PATCH);
+    sync_icache(b->entry + backend::ENTRY_SKIP, backend::ENTRY_PATCH);
     b->dead = false;
     register_block(jc, b);
     g_rt.stats.blocks_revived++;
@@ -596,12 +597,13 @@ Block* translate(JitCpu& jc, u32 key) {
   return b;
 }
 
+// The block's entry past its refill charge (backend::ENTRY_SKIP): the caller has charged what the jump cost.
 const u8* find_native(JitCpu& jc, u32 key) {
   auto it = jc.blocks.find(key);
-  if (it != jc.blocks.end()) { lut_insert(jc, it->second); return it->second->entry; }
-  if (Block* b = revive(jc, key)) return b->entry;
+  if (it != jc.blocks.end()) { lut_insert(jc, it->second); return it->second->entry + backend::ENTRY_SKIP; }
+  if (Block* b = revive(jc, key)) return b->entry + backend::ENTRY_SKIP;
   Block* b = translate(jc, key);
-  return b ? b->entry : nullptr;
+  return b ? b->entry + backend::ENTRY_SKIP : nullptr;
 }
 
 void invalidate_host_range(const u8* host_page, const u8* lo, const u8* hi) {
@@ -1200,7 +1202,7 @@ const void* lookup(CpuContext& cpu) {
       r.stats.slices_interpreted++;
       return r.exit_r15;
     }
-    const u8* native = static_cast<u32>(lut) == key ? r.arena + (lut >> 32) : find_native(jc, key);
+    const u8* native = static_cast<u32>(lut) == key ? r.arena + (lut >> 32) + backend::ENTRY_SKIP : find_native(jc, key);
     if (!native) { reset_arena(); continue; }
     cpu.hot.alerts = 0;
     r.stats.entries++;

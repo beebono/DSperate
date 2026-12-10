@@ -278,6 +278,18 @@ const u8* find_native(JitCpu& jc, u32 key);      // translates on miss; null whe
 namespace backend {
 // Bytes the killed-block redirect overwrites; every block is at least this long.
 constexpr u32 ENTRY_PATCH = 12;
+// A block's hot section starts with its *indirect entry*: ENTRY_SKIP bytes that
+// charge the pipeline refill of a jump to this block (a translate-time
+// constant: it depends only on the block's own address, state and timing
+// bytes), then fall into the entry everything else uses -- links, the
+// dispatcher, the C side, the killed-block redirect. Block::entry and the LUT
+// hold the hot section's start, so an indirect branch that hits the LUT jumps
+// there and computes nothing. AArch64 only: one `sub`.
+#if defined(__aarch64__)
+constexpr u32 ENTRY_SKIP = 4;
+#else
+constexpr u32 ENTRY_SKIP = 0;
+#endif
 void emit_stubs(Runtime& rt);
 // The hot section goes at buf and the cold section ends at cold_top; what is
 // between them is free. Sets b.hot_size, b.cold and b.size. False when the
