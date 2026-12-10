@@ -52,6 +52,7 @@ public:
   size_t take(s16* dst, size_t max_frames);
   void   drain() { rd_ = wr_; }
   u64    ring_overruns() const { return overruns_; }   // stat only, not saved
+  u64    key_ons() const { return key_ons_; }          // channels started so far; stat only, not saved
 
   // Nominal DS rate; actual is output_rate_hz(). For device/buffer sizing,
   // never as a conversion input.
@@ -128,6 +129,7 @@ private:
   static constexpr size_t RING_FRAMES = 16384;   // half a second
   std::array<s16, RING_FRAMES * 2> ring_{};
   size_t rd_ = 0, wr_ = 0;
+  u64    key_ons_ = 0;
   u64    overruns_ = 0;                  // frames the ring overwrote unheard
 };
 

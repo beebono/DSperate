@@ -3212,6 +3212,7 @@ sdl_ready:
   };
   auto bl_seen = nds.io.backlight();   // only the console's changes count: a reset's registers are not a setting
   int bl_off_frames[2] = {0, 0};
+  bool lid_dark = false;   // the real lid is shut over a console that may stay awake: both screens dark at once
   // Once a frame, and behind the paused menu. A screen goes dark once the console has kept it off for half a second
   // (the DS firmware blinks both at boot); every screen is lit while a menu is up.
   const auto update_backlight = [&](bool menu_up) {
@@ -3229,7 +3230,7 @@ sdl_ready:
     }
     const bool lit[2] = {g.upper || menu_up || hold_picture, g.lower || menu_up || hold_picture};
     for (int i = 0; i < 2; ++i) bl_off_frames[i] = lit[i] ? 0 : std::min(bl_off_frames[i] + 1, 1000);
-    const bool on[2] = {bl_off_frames[0] < 30, bl_off_frames[1] < 30};
+    const bool on[2] = {!lid_dark && bl_off_frames[0] < 30, !lid_dark && bl_off_frames[1] < 30};
     if (bl_index[0] == bl_index[1]) host_backlight.set_power(bl_index[0], on[0] || on[1]);
     else for (int i = 0; i < 2; ++i) host_backlight.set_power(bl_index[i], on[i]);
   };
@@ -3241,6 +3242,12 @@ sdl_ready:
   bool host_lid_closed = false;   // the lid as the guest is shown it (a close held for Lid::kMinClosedFrames)
   bool key_closed = false;        // the console's lid is closed for a power-key press, not the real one
   bool entering_sleep = false;
+  // A game that stays awake under a closed lid may be played that way (shoulder buttons through the hinge): it
+  // runs on in the dark for kLidAwakeMs, counted again whenever it answers a press. Its answer is the one the
+  // player could notice: a sound started within kAnswerMs of the press. A power-key press gets kKeyAwakeMs.
+  constexpr u64 kLidAwakeMs = 120000, kKeyAwakeMs = 3000, kAnswerMs = 1000;
+  u16  sleep_buttons = 0;
+  u64  answer_until = 0, answer_key_ons = 0;
   u64  sleep_asked_at = 0, console_asleep_at = 0, suspend_retry_at = 0;
   int battery_pct = -2; bool battery_chg = false;
   std::vector<s16> mic, mic_raw;
@@ -5237,13 +5244,23 @@ sdl_ready:
         }
         // The real lid (or a power-key press), not the guest's: a close is held for the guest past a
         // wake, and its still-sleeping console would send the handheld straight back to sleep.
+        lid_dark = lid.switch_closed();
         if (!key_closed && !lid.switch_closed()) {
           entering_sleep = false;
         } else if (input.lid() && now >= suspend_retry_at) {
-          if (!entering_sleep) { entering_sleep = true; sleep_asked_at = now; console_asleep_at = 0; }
+          if (!entering_sleep) { entering_sleep = true; sleep_asked_at = now; console_asleep_at = 0; sleep_buttons = in.buttons; answer_until = 0; }
           if (nds.io.sleeping && !console_asleep_at) console_asleep_at = now;
+          // A press the awake console answers with a new sound starts the wait over.
+          if (answer_until && nds.spu.key_ons() != answer_key_ons) {
+            if (now <= answer_until) { VLOG("sleep: the game answered a press; waiting again\n"); sleep_asked_at = now; }
+            answer_until = 0;
+          }
+          if (in.buttons != sleep_buttons) {
+            if (in.buttons & ~sleep_buttons && !nds.io.sleeping && !key_closed) { answer_until = now + kAnswerMs; answer_key_ons = nds.spu.key_ons(); }
+            sleep_buttons = in.buttons;
+          }
           // Asleep, and the lid sound's tail drained from the audio queue; or a game that never sleeps.
-          if ((console_asleep_at && now - console_asleep_at >= 200) || now - sleep_asked_at >= 3000) {
+          if ((console_asleep_at && now - console_asleep_at >= 200) || now - sleep_asked_at >= (key_closed ? kKeyAwakeMs : kLidAwakeMs)) {
             std::fprintf(stderr, "sleep: the console is %s; suspending\n", console_asleep_at ? "asleep" : "still awake");
             flush_save();
             audio.close_for_sleep();

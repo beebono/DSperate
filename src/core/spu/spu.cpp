@@ -51,6 +51,7 @@ void Spu::set_cnt(Channel& c, u32 v) {
   c.pan = (c.cnt >> 16) & 0x7F; if (c.pan == 127) c.pan = 128;
   if ((v & 0x80000000u) && !(old & 0x80000000u)) {
     c.key_on = true;
+    ++key_ons_;
     if (dbg_) std::fprintf(stderr, "[spu] mix %llu f%llu line %u keyon ch%d cnt %08x src %08x loop %u len %u timer %04x\n", (unsigned long long)(mix_at_ / mix_period_), (unsigned long long)nds_.frame_count, nds_.gpu.line(), int(&c - ch_.data()), c.cnt, c.src, c.loop, c.len, c.timer_reload);
   }
 }
