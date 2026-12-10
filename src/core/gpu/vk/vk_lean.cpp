@@ -266,6 +266,7 @@ struct Lean::Impl {
   VkShaderModule mod_fog = VK_NULL_HANDLE;
   bool nostencil = false;   // DS_LEAN_NOSTENCIL=1: translucent pass B alone, always (debug)
   std::vector<std::pair<s64, u32>> key;   // the opaque prefix's sort keys (front to back, alpha-tested last)
+  std::vector<GpuPoly> sorted;            // the opaque prefix reordered, before it goes into the slot's buffer: read from here, not from there
   VkDescriptorSetLayout dsl = VK_NULL_HANDLE, dsl_in = VK_NULL_HANDLE;
   VkPipelineLayout layout = VK_NULL_HANDLE;
   VkDescriptorPool pool = VK_NULL_HANDLE;
@@ -1528,9 +1529,10 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
     if (least <= f.alpha_ref) return false;
     return is_shadow || (q.flags & DS_PF_A31_NONE) != 0u;
   };
-  GpuPoly* const out_p = static_cast<GpuPoly*>(d.polys[slot].ptr);
+  GpuPoly* const out_p = static_cast<GpuPoly*>(d.polys[slot].ptr);   // written, never read (see d.sorted)
+  const GpuPoly* sorted_p = nullptr;                                  // the opaque prefix as it is drawn, in host memory
   auto draw = [&](u32 kind, u32 first, u32 count) {
-    const u32 vc = fan_vertices(kind <= 1 ? out_p : gp, first, count, true);   // the draw's largest fan (B7, lean_runs.h)
+    const u32 vc = fan_vertices(kind <= 1 ? sorted_p : gp, first, count, true);   // the draw's largest fan (B7, lean_runs.h)
     occ(kind, [&] {
       if (n_sc) {
         // A polygon with a scissor of its own leaves its run for a draw under it; the rest as they were.
@@ -1552,7 +1554,7 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
       a.vkCmdDraw(cb, vc, count, 0, first);
     });
     if (d.occ_pool && !((skip >> kind) & 1)) {   // DS_LEAN_OCC: the rasterised area too (before any test or discard)
-      const GpuPoly* src = kind <= 1 ? out_p : gp;
+      const GpuPoly* src = kind <= 1 ? sorted_p : gp;
       for (u32 k = first; k < first + count; ++k) {
         const GpuVert* v = gv + src[k].first_vert; s64 a2 = 0;
         for (u32 n = 0; n < src[k].nverts; ++n) { const GpuVert& p0 = v[n]; const GpuVert& p1 = v[(n + 1) % src[k].nverts]; a2 += s64{p0.fx} * p1.fy - s64{p1.fx} * p0.fy; }
@@ -1588,11 +1590,16 @@ bool Lean::submit(u32 npoly, u32 nvert, u32 ntexels, const GpuFrame& fin) {
       auto mid = std::find_if(d.key.begin(), d.key.end(), [](const std::pair<s64, u32>& k) { return (k.first >> 40) != 0; });
       std::reverse(d.key.begin(), mid); std::reverse(mid, d.key.end());
     }
-    for (u32 k = 0; k < first_ordered; ++k) { out_p[k] = gp[d.key[k].second]; if (!(gp[d.key[k].second].flags & noearly)) ++n_early; }
+    // The reordered records in host memory first, then into the slot's buffer in one copy: the runs below (and the
+    // draws' fan counts) read them, and reading the staging buffer back cost half of this function's time on the Mali.
+    d.sorted.resize(first_ordered);
+    for (u32 k = 0; k < first_ordered; ++k) { d.sorted[k] = gp[d.key[k].second]; if (!(gp[d.key[k].second].flags & noearly)) ++n_early; }
+    sorted_p = d.sorted.data();
+    std::memcpy(out_p, sorted_p, sizeof(GpuPoly) * first_ordered);
     for (u32 k = 0; k < first_ordered;) {
-      const u32 c = code_of(out_p[k]); const bool early = k < n_early, eq = (out_p[k].attr & 0x4000u) != 0;
+      const u32 c = code_of(sorted_p[k]); const bool early = k < n_early, eq = (sorted_p[k].attr & 0x4000u) != 0;
       u32 j = k + 1;
-      while (j < first_ordered && code_of(out_p[j]) == c && (j < n_early) == early && ((out_p[j].attr & 0x4000u) != 0) == eq) ++j;
+      while (j < first_ordered && code_of(sorted_p[j]) == c && (j < n_early) == early && ((sorted_p[j].attr & 0x4000u) != 0) == eq) ++j;
       use(P[toon][wbuf][eq][early ? P_OPAQUE_EARLY : P_OPAQUE] ? P[toon][wbuf][eq][early ? P_OPAQUE_EARLY : P_OPAQUE] : P[1][wbuf][eq][early ? P_OPAQUE_EARLY : P_OPAQUE]); a.vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, S_DRAWN | c); draw(early ? 0 : 1, k, j - k);
       k = j;
     }
