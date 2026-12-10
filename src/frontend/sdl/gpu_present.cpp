@@ -791,8 +791,14 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
       std::memcpy(&d.lut_of, colour, sizeof d.lut_of); d.lut_valid = true;
     }
   }
+  // A screen no view draws is not uploaded (each window's presenter under --dual-window has one): nothing samples it.
+  // DS_PRESENT_COPY_ALL=1: both screens always, as before (for A/B).
+  static const bool copy_all = std::getenv("DS_PRESENT_COPY_ALL") != nullptr;
+  bool used[2] = {copy_all, copy_all};
+  for (int v = 0; v < nviews; ++v) if (views[v].shown) used[views[v].screen & 1] = true;
   for (int s = 0; s < 2; ++s) {
     u32* const o = dst + static_cast<size_t>(s) * kFrameWords;
+    if (!used[s]) continue;
     if (!colour || !shows[s] || lut_on[s]) { std::memcpy(o, fb[s], sizeof(u32) * kFrameWords); continue; }
     for (u32 y = 0; y < 192; ++y) {
       std::memcpy(line, fb[s] + y * 256, sizeof line);
