@@ -3095,13 +3095,17 @@ sdl_ready:
   if (load_state || !autoload.empty()) {
     const char* start_state = load_state ? load_state : autoload.c_str();
     bool got_layout = false;
+    Disp::Layout state_layout = layout;
     // Unreadable --load-state fails the run; an unreadable auto state just boots normally.
-    if (!load_state_file(nds, start_state, layout, got_layout)) {
+    if (!load_state_file(nds, start_state, state_layout, got_layout)) {
       if (load_state) { start_failed(rom_path, tr("STATE NOT LOADED")); return quit_early(1); }
     } else {
       if (!load_state) std::fprintf(stderr, "state: autoloaded %s\n", start_state);
-      // The state's view replaces the config's, dual-window aside.
-      if (got_layout && !dual_window) { display.set_layout(layout); apply_visibility(); }
+      // The state's view replaces the config's, dual-window aside, unless video.state_layout is off.
+      if (got_layout && cfg.flag("video.state_layout", true)) {
+        layout = state_layout;
+        if (!dual_window) { display.set_layout(layout); apply_visibility(); }
+      }
       // A log made from this state starts at its frame; one from boot winds forward to it.
       if (log.reading() && !log.wind_to(nds.frame_count))
         std::fprintf(stderr, "replay: the log starts at frame %u, after this state's %llu; it will not line up\n", log.start(), static_cast<unsigned long long>(nds.frame_count));
@@ -3617,7 +3621,7 @@ sdl_ready:
   };
   Disp::Layout loaded_layout = layout; bool got_layout = false;   // from `layout`: a state carries no pip_alpha, the config's stays
   auto apply_loaded_layout = [&] {
-    if (!got_layout || dual_window) return;
+    if (!got_layout || dual_window || !cfg.flag("video.state_layout", true)) return;   // off: the layout in use stays
     loaded_layout.gap = display.current_layout().gap; loaded_layout.gap_auto = display.current_layout().gap_auto;   // not in a state either, and the menu may have moved it since
     display.set_layout(loaded_layout);
     apply_visibility();
@@ -3666,6 +3670,7 @@ sdl_ready:
     std::function<void(const char*, const std::string&)> apply;
     std::function<void()> reopen;
     bool per_game = false;
+    const ds::sdl::Config* cli = nullptr;   // the command line's settings: they stay over any file
     // Pointer, not a copy: transports come up after this host is built.
     const bool* net_live = nullptr;
     bool backlight_live = false;
@@ -3742,6 +3747,49 @@ sdl_ready:
     }
 
     bool has_game() const override { return !game_ini.empty(); }
+
+    // Both files a game's settings are read from (games/<code>.ini, then games/<rom>.ini, which wins).
+    std::vector<std::string> game_files() const {
+      std::vector<std::string> out;
+      if (game_ini.empty()) return out;
+      if (nds.cart) out.push_back(ds::sdl::Config::game_path_code(nds.cart->header().game_code));
+      if (std::find(out.begin(), out.end(), game_ini) == out.end()) out.push_back(game_ini);
+      return out;
+    }
+    bool game_settings_saved() const override {
+      for (const std::string& p : game_files()) if (::access(p.c_str(), F_OK) == 0) return true;
+      return false;
+    }
+    // The files go, and every key they held goes back to the global file's value (or the built-in default),
+    // applied as a menu change is: live where it can be, on menu close for the picture, at the next launch
+    // for the rest. The command line's own settings stay over everything, as they did.
+    bool clear_game_settings() override {
+      const std::vector<std::string> files = game_files();
+      ds::sdl::Config game, global;
+      for (const std::string& p : files) game.load(p);
+      global.load(global_ini);
+      bool ok = true;
+      for (const std::string& p : files)
+        if (std::remove(p.c_str()) != 0 && errno != ENOENT) {
+          std::fprintf(stderr, "settings: cannot remove %s: %s\n", p.c_str(), std::strerror(errno));
+          ok = false;
+        } else VLOG("settings: removed %s\n", p.c_str());
+      if (!ok) return false;   // what runs stays as it is; the menu says the files are not all gone
+      bool input_keys = false;
+      for (const std::string& k : game.keys()) {
+        if (cli && cli->has(k)) continue;
+        if (global.has(k)) cfg.set(k, global.str(k)); else cfg.unset(k);
+        input_keys |= k.rfind("keys.", 0) == 0 || k.rfind("pad.", 0) == 0 || k.rfind("hotkeys.", 0) == 0 || k.rfind("padhotkeys.", 0) == 0;
+        const ds::sdl::Setting* s = ds::sdl::find_setting(k.c_str());
+        const char* def = k == "video.layout_cycle" ? kDefaultLayoutCycle : s ? s->def : nullptr;
+        if (!cfg.has(k) && !def) continue;   // no value to go back to here: the next launch reads it
+        const std::string v = cfg.str(k, def ? def : "");
+        if (k == "video.layout") pending_mode = v;
+        apply(k.c_str(), v);
+      }
+      if (input_keys) reconfigure_input();
+      return ok;
+    }
 
     // The second card slot, through the supervisor (contract: card-status, card-eject).
     bool second_card() const override {
@@ -4086,7 +4134,14 @@ sdl_ready:
   host.net_live = &net_live;
   host.backlight_live = backlight_live;
   host.display2 = dual_window ? &display2 : nullptr;
+  host.cli = &cli;
   host.reopen = [&] { reopen_display(); };
+  // The layout hotkeys keep what they changed where the menu's SAVE TO says, as a menu change would be.
+  auto store_hotkey_layout = [&](const char* key, const std::string& value) {
+    const std::string& path = host.save_per_game() ? session.game_ini : global_ini;
+    if (!ds::sdl::Config::store(path, key, value)) std::fprintf(stderr, "settings: cannot write %s\n", path.c_str());
+    else VLOG("settings: %s = %s kept in %s\n", key, value.c_str(), path.c_str());
+  };
   // Whole layout re-read from the config in one go. Mode is the LAYOUT
   // row's pending choice if one was made, else the live one (a hotkey or
   // loaded state may have moved it since the file was read).
@@ -5036,7 +5091,7 @@ sdl_ready:
         apply_visibility();
         menu_dirty = true;
         VLOG("layout: %s\n", Disp::mode_name(l.mode));
-        if (!session.game_ini.empty()) ds::sdl::Config::store(session.game_ini, "video.layout", Disp::mode_name(l.mode));
+        store_hotkey_layout("video.layout", Disp::mode_name(l.mode));
         break;
       }
       case A::ScreenSwap: {
@@ -5045,7 +5100,7 @@ sdl_ready:
           display.set_only_screen(vs.layout.primary);
           display2.set_only_screen(1 - vs.layout.primary);
           menu_dirty = true;
-          if (!session.game_ini.empty()) ds::sdl::Config::store(session.game_ini, "video.screen", vs.layout.primary ? "bottom" : "top");
+          store_hotkey_layout("video.screen", vs.layout.primary ? "bottom" : "top");
           break;
         }
         Disp::Layout l = display.current_layout();
@@ -5053,7 +5108,7 @@ sdl_ready:
         display.set_layout(l);
         apply_visibility();
         menu_dirty = true;
-        if (!session.game_ini.empty()) ds::sdl::Config::store(session.game_ini, "video.screen", l.primary ? "bottom" : "top");
+        store_hotkey_layout("video.screen", l.primary ? "bottom" : "top");
         break;
       }
       case A::PipCornerNext: {
@@ -5062,7 +5117,7 @@ sdl_ready:
         l.corner = static_cast<Disp::Corner>((static_cast<int>(l.corner) + 1) % static_cast<int>(Disp::Corner::Count));
         display.set_layout(l);
         menu_dirty = true;
-        if (!session.game_ini.empty()) ds::sdl::Config::store(session.game_ini, "video.pip_corner", Disp::corner_name(l.corner));
+        store_hotkey_layout("video.pip_corner", Disp::corner_name(l.corner));
         break;
       }
       case A::Screenshot: if (paused) screenshot(nds, session.shots_dir, display.current_layout()); else { shot_pending = true; shot_notice = true; } break;

@@ -3,6 +3,7 @@
 #pragma once
 #include <map>
 #include <string>
+#include <vector>
 
 namespace ds::sdl {
 
@@ -20,6 +21,8 @@ public:
   bool load(const std::string& path);              // merge a file; false if it does not exist
   void set(const std::string& key, const std::string& value) { kv_[key] = value; }
   bool has(const std::string& key) const { return kv_.count(key) != 0; }
+  void unset(const std::string& key) { kv_.erase(key); }
+  std::vector<std::string> keys() const;          // every key the loads and sets gave
 
   std::string str(const std::string& key, const std::string& def = "") const;
   int    num(const std::string& key, int def) const;

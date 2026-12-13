@@ -166,7 +166,9 @@ hardware. No DraStic code is in this tree. See [docs/techniques](docs/techniques
   (`SDL_GAMECONTROLLERCONFIG`), not by rebinding.
 - **Config.** An INI in `~/.config/dsperate/` with every key commented, per-game
   override files by ROM name or game code; [configs/default.ini](configs/default.ini)
-  is the full default file.
+  is the full default file. A game's own settings always win over the global ones.
+  The menu's SAVE TO row picks where changes go, the layout hotkeys' included, and
+  CLEAR THIS GAME'S SETTINGS under it deletes the game's files.
 
 ### Display
 

@@ -93,6 +93,11 @@ struct SettingsHost {
   virtual bool save_per_game() const = 0;
   virtual void set_save_per_game(bool on) = 0;
   virtual bool has_game() const = 0;   // false: no per-game file to save to
+  // This game's own settings (games/<code>.ini and games/<rom>.ini): whether any are saved, and deleting them.
+  // A per-game value always wins over the global one; this is the way back to the global settings. What
+  // can change live does so at once (the rest at the next launch); false: a file could not be removed.
+  virtual bool game_settings_saved() const { return false; }
+  virtual bool clear_game_settings() { return false; }
   // A card in a second slot, where the system mounts one for its games (OSperate): whether one is
   // mounted, and unmounting it so it can be pulled. Busy: something on it is open (the running game).
   enum class Eject : u8 { Done, Busy, Failed };
@@ -131,6 +136,7 @@ extern const Setting kVideoSettings[];
 extern const Setting kLayoutSettings[];
 extern const Setting kUserSettings[];
 int settings_count(const Setting* table);
+const Setting* find_setting(const char* key);   // the row of any page that edits `key`, or null
 
 // The MENU LANGUAGE row's choices are the languages found at startup (built
 // in, plus the user's lang directory): AUTO, then each by its own name.

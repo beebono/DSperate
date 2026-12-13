@@ -236,6 +236,8 @@ const Setting kLayoutSettings[] = {
           N_("THE SMALLEST SECONDARY AUTO WILL ACCEPT")),
   boolean("video.small_screen_fx", N_("SMALL SCREEN FX"), "true", FlagDeferred, Dep::SmallScreen,
           N_("VISUAL FX ON THE SMALLER SCREEN TOO. OFF SHOWS IT PLAIN: NO GRID, SEAMS, BILINEAR OR CHUNKY")),
+  boolean("video.state_layout", N_("LAYOUT FROM STATES"), "true", FlagLive, Dep::OneWindow,
+          N_("A LOADED SAVE STATE BRINGS BACK THE LAYOUT IT WAS MADE WITH. OFF KEEPS THE ONE IN USE")),
   check("video.layout_cycle.vertical", N_("CYCLE VERTICAL"), "true", FlagLive, Dep::OneWindow,
         N_("THE LAYOUT HOTKEYS STEP THROUGH THE TICKED LAYOUTS")),
   check("video.layout_cycle.horizontal", N_("CYCLE HORIZONTAL"), "true", FlagLive, Dep::OneWindow,
@@ -302,6 +304,13 @@ int settings_count(const Setting* table) {
   int n = 0;
   while (table[n].key) ++n;
   return n;
+}
+
+const Setting* find_setting(const char* key) {
+  for (const Setting* t : {kEmuSettings, kAnalogSettings, kVideoSettings, kLayoutSettings, kUserSettings})
+    for (int i = 0; t[i].key; ++i)
+      if (std::strcmp(t[i].key, key) == 0) return &t[i];
+  return nullptr;
 }
 
 namespace {

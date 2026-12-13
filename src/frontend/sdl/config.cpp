@@ -102,6 +102,13 @@ const std::string* Config::find(const std::string& key) const {
   return nullptr;
 }
 
+std::vector<std::string> Config::keys() const {
+  std::vector<std::string> out;
+  out.reserve(kv_.size());
+  for (const auto& kv : kv_) out.push_back(kv.first);
+  return out;
+}
+
 std::string Config::str(const std::string& key, const std::string& def) const {
   const std::string* v = find(key);
   return v ? *v : def;
@@ -316,6 +323,8 @@ R"(# DSperate settings. Command-line flags override this file. Two files next
                                 # at least dominant_threshold of it, and the other grows into the room left;
                                 # or a number, the smaller screen's size relative to the dominant one (0.5)
 # dominant_threshold = 0.25     # auto: the smallest secondary it accepts, 0.1..0.99
+# state_layout = true           # false: loading a save state keeps the layout in use, not the one the state was
+                                # made with (it brings that back by default)
 # small_screen_fx = true        # false: the smaller screen of pip and dominant layouts shown plain, with no
                                 # lcd_grid, seam, linear or chunky (colour still applies to both)
 # dual_window = false           # one window per panel (dual-screen handhelds). DS_DUAL_SCREENS in the

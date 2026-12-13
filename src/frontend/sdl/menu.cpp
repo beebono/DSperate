@@ -652,6 +652,7 @@ Menu::Result Menu::handle(u32 presses) {
   if (item == kCheatRow) { open_cheats(false); return Result::None; }
   if (item == kOptionsRow) {
     card2_ = host_->second_card() ? Card2::Offer : Card2::None;
+    clear_ = Clear::Idle;
     filter_settings();
     push(Page::Options);
     return Result::None;
@@ -1231,9 +1232,9 @@ void Menu::step_setting(int dir) {
   host_->set(s.key, next);
 }
 
-// The pages, then EJECT SD CARD 2 while a second card is in, then the save-to switch.
+// The pages, then EJECT SD CARD 2 while a second card is in, then the save-to switch and the clear row.
 int Menu::option_rows() const {
-  return opt_n_ + (card2_ != Card2::None ? 1 : 0) + (host_ && host_->has_game() ? 1 : 0);
+  return opt_n_ + (card2_ != Card2::None ? 1 : 0) + (host_ && host_->has_game() ? 2 : 0);
 }
 
 Menu::Result Menu::handle_options(u32 presses) {
@@ -1241,10 +1242,17 @@ Menu::Result Menu::handle_options(u32 presses) {
   const auto hit = [&](B b) { return (presses >> b) & 1; };
   const int rows = option_rows();
   if (opt_row_ >= rows) opt_row_ = rows - 1;
+  const int was_row = opt_row_;
   if (hit(B::BTN_UP))   opt_row_ = (opt_row_ + rows - 1) % rows;
   if (hit(B::BTN_DOWN)) opt_row_ = (opt_row_ + 1) % rows;
+  if (opt_row_ != was_row) clear_ = Clear::Idle;
   const bool card_row = card2_ != Card2::None && opt_row_ == opt_n_;
-  const bool save_row = host_->has_game() && opt_row_ == rows - 1 && !card_row;
+  const bool save_row = host_->has_game() && opt_row_ == rows - 2 && !card_row;
+  const bool clear_row = host_->has_game() && opt_row_ == rows - 1;
+  if (clear_row && (hit(B::BTN_A) || hit(B::BTN_START))) {
+    if (clear_ == Clear::Armed) clear_ = host_->clear_game_settings() ? Clear::Done : Clear::Failed;
+    else if (clear_ == Clear::Idle && host_->game_settings_saved()) clear_ = Clear::Armed;
+  }
   if (card_row && (hit(B::BTN_A) || hit(B::BTN_START)) && (card2_ == Card2::Offer || card2_ == Card2::Busy)) {
     const SettingsHost::Eject e = host_->eject_second_card();
     card2_ = e == SettingsHost::Eject::Done ? Card2::Ejected : e == SettingsHost::Eject::Busy ? Card2::Busy : Card2::Failed;
@@ -1253,7 +1261,7 @@ Menu::Result Menu::handle_options(u32 presses) {
   if (save_row && (hit(B::BTN_LEFT) || hit(B::BTN_RIGHT) || hit(B::BTN_A) || hit(B::BTN_START)))
     host_->set_save_per_game(!host_->save_per_game());
   if (hit(B::BTN_B)) { pop(); return Result::None; }
-  if (save_row || card_row || (!hit(B::BTN_A) && !hit(B::BTN_START))) return Result::None;
+  if (save_row || card_row || clear_row || (!hit(B::BTN_A) && !hit(B::BTN_START))) return Result::None;
   static constexpr Page kPages[kOptionPages] = {Page::Emulation, Page::VisualFx, Page::Layout, Page::Controls, Page::Analog, Page::DsOptions};
   push(kPages[opt_pages_[opt_row_]]);
   if (page() == Page::Controls) {
@@ -1297,13 +1305,20 @@ void Menu::draw_options(const Canvas& d) const {
   const std::string save_this = trf("SAVE TO < {1} >", {tr("THIS GAME")});
   const std::string save_global = trf("SAVE TO < {1} >", {tr("GLOBAL")});
   const std::string& save_row = per_game ? save_this : save_global;
+  // The clear row's wordings, and the one it shows now.
+  static constexpr const char* kClear[] = {N_("CLEAR THIS GAME'S SETTINGS"), N_("PRESS A AGAIN TO CLEAR"), N_("THIS GAME'S SETTINGS CLEARED"),
+                                           N_("THIS GAME'S SETTINGS NOT CLEARED"), N_("NO SETTINGS SAVED FOR THIS GAME")};
+  const int clear_at = clear_ == Clear::Idle && has_save && !host_->game_settings_saved() ? 4 : static_cast<int>(clear_);
+  const u32 clear_ink = clear_at == 1 || clear_at == 3 ? kWarn : clear_at == 0 ? kInk : kEdgeText;
   // Sized for the widest row the page can ever draw, not the current one, so
   // toggling save-to doesn't resize the panel.
   const auto widest_row = [&](const Metrics& mm) {
     int w = 0;
     for (int i = 0; i < opt_n_; ++i) w = std::max(w, text_width(mm.s, tr(kItems[opt_pages_[i]])));
-    if (has_save)
+    if (has_save) {
       w = std::max({w, text_width(mm.s, save_this.c_str()), text_width(mm.s, save_global.c_str())});
+      for (const char* c : kClear) w = std::max(w, text_width(mm.s, tr(c)));
+    }
     // Every wording the card row can take, so ejecting does not resize the panel either.
     if (card2_ != Card2::None)
       for (int i = 1; i < 5; ++i) w = std::max(w, text_width(mm.s, tr(kCard[i])));
@@ -1330,6 +1345,7 @@ void Menu::draw_options(const Canvas& d) const {
       draw_text(d, px0 + m.pad + 3 * m.s, ry, m.s, ink, tr(kCard[static_cast<int>(card2_)]));
       continue;
     }
+    if (has_save && i == rows - 1) { draw_text(d, px0 + m.pad + 3 * m.s, ry, m.s, clear_ink, tr(kClear[clear_at])); continue; }
     draw_text(d, px0 + m.pad + 3 * m.s, ry, m.s, kInk, save_row.c_str());
   }
 }

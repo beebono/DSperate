@@ -1043,6 +1043,10 @@ struct FakeHost : ds::sdl::SettingsHost {
   bool card2 = false;                   // a card in the second slot
   Eject eject_result = Eject::Done;
   int ejects = 0;
+  bool saved = true, clear_ok = true;   // this game's settings files, and whether deleting them works
+  int clears = 0;
+  bool game_settings_saved() const override { return saved; }
+  bool clear_game_settings() override { ++clears; if (clear_ok) saved = false; return clear_ok; }
   bool second_card() const override { return card2; }
   Eject eject_second_card() override { ++ejects; if (eject_result == Eject::Done) card2 = false; return eject_result; }
   const char* user_note = nullptr;   // non-null when a firmware dump holds them
@@ -1787,6 +1791,7 @@ void test_second_card_row() {
   m.input(press(B::BTN_DOWN));                                   // the save-to switch is still under it
   m.input(press(B::BTN_A));
   CHECK(h.per_game);
+  m.input(press(B::BTN_DOWN));                                   // the clear row under it,
   m.input(press(B::BTN_DOWN));                                   // and the list wraps from there
   m.input(press(B::BTN_A));                                      // EMULATION
   CHECK(m.input(press(B::BTN_B)) == Menu::Result::None);
@@ -1861,6 +1866,50 @@ void test_save_target_switch() {
   for (int i = 0; i < 6; ++i) m2.input(press(B::BTN_DOWN));
   m2.input(press(B::BTN_A));
   CHECK(!h2.save_per_game());
+}
+
+// CLEAR THIS GAME'S SETTINGS sits under the save-to switch: one A arms it, a second clears, moving off
+// disarms, and with nothing saved it does nothing.
+void test_clear_game_settings() {
+  FakeHost h;
+  Menu m;
+  m.set_settings_host(&h);
+  m.set_open(true);
+  for (int i = 0; i < 3; ++i) m.input(press(B::BTN_DOWN));
+  m.input(press(B::BTN_A));                                    // Options
+  for (int i = 0; i < 7; ++i) m.input(press(B::BTN_DOWN));     // the clear row
+  m.input(press(B::BTN_A));
+  CHECK(h.clears == 0 && h.saved);                             // armed only
+  dump_page(m, "options-clear-armed");
+  m.input(press(B::BTN_UP));                                   // off the row: disarmed
+  m.input(press(B::BTN_DOWN));
+  m.input(press(B::BTN_A));
+  CHECK(h.clears == 0);
+  m.input(press(B::BTN_A));
+  CHECK(h.clears == 1 && !h.saved);
+  dump_page(m, "options-clear-done");
+  m.input(press(B::BTN_A));                                    // nothing saved now: nothing to arm
+  m.input(press(B::BTN_A));
+  CHECK(h.clears == 1);
+  CHECK(!h.per_game);                                          // the save-to switch was not touched
+  // A file that will not go: the row says so, and asking again tries again.
+  FakeHost h2;
+  h2.clear_ok = false;
+  Menu m2;
+  m2.set_settings_host(&h2);
+  m2.set_open(true);
+  for (int i = 0; i < 3; ++i) m2.input(press(B::BTN_DOWN));
+  m2.input(press(B::BTN_A));
+  for (int i = 0; i < 7; ++i) m2.input(press(B::BTN_DOWN));
+  m2.input(press(B::BTN_A));
+  m2.input(press(B::BTN_A));
+  CHECK(h2.clears == 1 && h2.saved);
+  dump_page(m2, "options-clear-failed");
+  m2.input(press(B::BTN_UP));
+  m2.input(press(B::BTN_DOWN));
+  m2.input(press(B::BTN_A));
+  m2.input(press(B::BTN_A));
+  CHECK(h2.clears == 2);
 }
 
 // Every page, at canvas sizes from a DS screen to a desktop and in portrait,
@@ -1996,6 +2045,7 @@ int main() {
   test_second_card_row();
   test_ds_options_with_a_firmware_dump();
   test_save_target_switch();
+  test_clear_game_settings();
   test_canvas_sizes();
   test_wifi_page();
   std::printf("menu: ok\n");
