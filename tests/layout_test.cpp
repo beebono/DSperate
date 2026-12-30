@@ -47,6 +47,17 @@ static void spot_checks() {
   // that leaves the secondary a quarter of it (1x), bottoms aligned.
   l = Layout{}; l.mode = Mode::DominantH;
   place(l, 1280, 800, v); CHECK(eq(v[0].rect, 0, 16, 1024, 768)); CHECK(eq(v[1].rect, 1024, 592, 256, 192));
+#if DSPERATE_PI4
+  // Side: the primary at the output's full height, the other in the rest of the width, at the corner's end; on a tall
+  // output under it, at half its size.
+  l = Layout{}; l.mode = Mode::Side;
+  place(l, 1920, 1080, v); CHECK(v[0].screen == 0 && eq(v[0].rect, 0, 0, 1440, 1080)); CHECK(v[1].screen == 1 && eq(v[1].rect, 1440, 720, 480, 360));
+  l.primary = 1; l.corner = Corner::TopLeft;
+  place(l, 1920, 1080, v); CHECK(v[0].screen == 1 && eq(v[0].rect, 480, 0, 1440, 1080)); CHECK(v[1].screen == 0 && eq(v[1].rect, 0, 0, 480, 360));
+  l = Layout{}; l.mode = Mode::Side;
+  place(l, 1080, 1920, v); CHECK(eq(v[0].rect, 0, 352, 1080, 810)); CHECK(eq(v[1].rect, 540, 1162, 540, 405));
+  place(l, 640, 480, v); CHECK(eq(v[0].rect, 64, 0, 512, 384)); CHECK(eq(v[1].rect, 448, 384, 128, 96));
+#endif
   // Natural sizes.
   int w = 0, h = 0;
   natural_size(Layout{}, 2.0, w, h); CHECK(w == 512 && h == 768);
@@ -65,7 +76,11 @@ static std::string sweep() {
   static const int sizes[][2] = {{640, 480}, {480, 640}, {1920, 1080}, {854, 480}, {1024, 768}, {1280, 960}, {720, 720}, {320, 240}, {1280, 800}};
   std::string out;
   char line[256];
+#if DSPERATE_PI4
+  for (int m = 0; m <= static_cast<int>(Mode::DominantH); ++m)   // the modes the hash was taken with
+#else
   for (int m = 0; m < static_cast<int>(Mode::Count); ++m)
+#endif
     for (int primary = 0; primary < 2; ++primary)
       for (int corner = 0; corner < (m == static_cast<int>(Mode::Pip) ? 4 : 1); ++corner)
         for (int gap : {0, 16, -8, 1000})   // 1000: the auto gap (the pair pushed to the edges)

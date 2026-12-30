@@ -16,6 +16,13 @@
 
 #if DSPERATE_VULKAN
 #include "core/gpu/vk/vk_internal.h"
+#if DSPERATE_PI4
+#include "core/gpu/split3d.h"
+#include <atomic>
+#include <cmath>
+#include <deque>
+#include <numeric>
+#endif
 
 #include <cstdlib>
 #include <chrono>
@@ -40,7 +47,17 @@ __asm__(".section .rodata\n.balign 4\n.globl ds_present_vert_data\nds_present_ve
         ".globl ds_present_frag_end\nds_present_frag_end:\n"
         ".balign 4\n.globl ds_present_merge_data\nds_present_merge_data:\n"
         ".incbin \"" DSPERATE_PRESENT_SHADER_DIR "/present_merge_frag.spv\"\n"
+#if DSPERATE_PI4
+        ".globl ds_present_merge_end\nds_present_merge_end:\n"
+        ".balign 4\n.globl ds_present_v3dv_data\nds_present_v3dv_data:\n"
+        ".incbin \"" DSPERATE_PRESENT_SHADER_DIR "/present_v3d_vert.spv\"\n"
+        ".globl ds_present_v3dv_end\nds_present_v3dv_end:\n"
+        ".balign 4\n.globl ds_present_v3df_data\nds_present_v3df_data:\n"
+        ".incbin \"" DSPERATE_PRESENT_SHADER_DIR "/present_v3d_frag.spv\"\n"
+        ".globl ds_present_v3df_end\nds_present_v3df_end:\n.previous\n");
+#else
         ".globl ds_present_merge_end\nds_present_merge_end:\n.previous\n");
+#endif
 // DS_VK_SPV_DIR=DIR (diagnostics, as the raster's: core/gpu/vk/vk_shaders.cpp): a present shader whose file is in
 // DIR is taken from there, so a variant can be timed on the device without a rebuild.
 static bool spv_override(const char* file, VkShaderModuleCreateInfo& si) {
@@ -60,7 +77,12 @@ static bool spv_override(const char* file, VkShaderModuleCreateInfo& si) {
 } // namespace
 // Outside the unnamed namespace: inside it GCC 15 gives the names internal linkage, and the link misses the
 // assembler's symbols.
+#if DSPERATE_PI4
+extern "C" const unsigned char ds_present_vert_data[], ds_present_vert_end[], ds_present_frag_data[], ds_present_frag_end[], ds_present_merge_data[], ds_present_merge_end[],
+                          ds_present_v3dv_data[], ds_present_v3dv_end[], ds_present_v3df_data[], ds_present_v3df_end[];
+#else
 extern "C" const unsigned char ds_present_vert_data[], ds_present_vert_end[], ds_present_frag_data[], ds_present_frag_end[], ds_present_merge_data[], ds_present_merge_end[];
+#endif
 namespace {
 
 constexpr u32 kFrameWords = 256 * 192;     // one screen
@@ -77,7 +99,11 @@ constexpr u32 kLutWords = 64 * 64 * 64;
 constexpr int kSlots = 2;                  // frames in flight + the one being written
 constexpr int kMaxBufs = 8;
 constexpr u32 kBindings = 3;               // storage buffers: source frames, overlay, grid table (bindings 1..3)
+#if DSPERATE_PI4
+constexpr u32 kImageBindings = 7;          // the frames as a sampled image, UNORM and sRGB views (bindings 4, 5); the 3D merge's layer (6); the screen merged at the layer's scale (7); the 2D filter's corners (8); a screen filter's pattern (9) and the picture its glow is made from (10)
+#else
 constexpr u32 kImageBindings = 4;          // the frames as a sampled image, UNORM and sRGB views (bindings 4, 5); the 3D merge's layer (6); the screen merged at the layer's scale (7)
+#endif
 constexpr u32 kFilters = 4;                // GpuPresent::Filter
 
 struct Push {      // present.vert / present.frag
@@ -95,7 +121,11 @@ struct GpuPresent::Impl {
   const Api* a = nullptr;
   VkPhysicalDeviceMemoryProperties memprops{};
 
+#if DSPERATE_PI4
+  struct Imported { VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; VkFramebuffer fb = VK_NULL_HANDLE; VkImageView view_srgb = VK_NULL_HANDLE; VkFramebuffer fb_srgb = VK_NULL_HANDLE; u64 holds = 0, area[2] = {}; VkDescriptorSet set[kSlots][2] = {}; int fd = -1; u32 stride = 0; };
+#else
   struct Imported { VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; VkFramebuffer fb = VK_NULL_HANDLE; VkDescriptorSet set[kSlots][2] = {}; int fd = -1; u32 stride = 0; };
+#endif
   Buffer over[kSlots];                 // frontend's overlay per slot (logical frame, pitch = lw)
   Buffer tab[kSlots];
   SDL_Rect over_dirty[kSlots] = {};    // drawn region per slot, cleared before next use
@@ -117,6 +147,9 @@ struct GpuPresent::Impl {
   // The 3D merge (present_merge_frag.spv, nearest): opaque and fading, built on first use.
   VkShaderModule fmod_merge = VK_NULL_HANDLE;
   VkPipeline pipe_merge[2] = {};
+#if DSPERATE_PI4
+#include "frontend/sdl/gpu_present_pi4.inc"
+#endif
   // A view's pipeline without what it does not use (present.frag FEAT): filter | fade << 4 | merge << 5 | FEAT << 8.
   std::unordered_map<u32, VkPipeline> pipe_feat;
   bool merge_failed = false;
@@ -126,13 +159,25 @@ struct GpuPresent::Impl {
   // A view that filters (bilinear, blended seams) filters this image, the picture with its 3D in: `view_srgb`
   // for the seams blended in linear light (decoded before the sampler weighs).
   struct Pre { VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE, view_srgb = VK_NULL_HANDLE; VkFramebuffer fb = VK_NULL_HANDLE; };
+#if DSPERATE_PI4
+  // A set per scale, each kept: two screens of one frame can have layers of two scales (Mario Kart DS going into a
+  // race: one at 3x, one the raster drew at half that), and the frame in flight or being recorded reads the others.
+  struct PreSet { Pre at[kSlots][2]; };
+  std::unordered_map<u32, PreSet> pre;
+#else
   Pre pre[kSlots][2];
   u32 pre_scale = 0;
+#endif
   VkRenderPass rp_pre = VK_NULL_HANDLE;
   bool pre_failed = false;
   u64 pre_frames = 0;
+#if DSPERATE_PI4
+  void drop_pre(PreSet& set) {
+    for (auto& s : set.at) for (Pre& p : s) {
+#else
   void drop_pre() {
     for (auto& s : pre) for (Pre& p : s) {
+#endif
       if (p.fb) a->vkDestroyFramebuffer(vk->dev, p.fb, nullptr);
       if (p.view) a->vkDestroyImageView(vk->dev, p.view, nullptr);
       if (p.view_srgb) a->vkDestroyImageView(vk->dev, p.view_srgb, nullptr);
@@ -140,15 +185,31 @@ struct GpuPresent::Impl {
       if (p.mem) a->vkFreeMemory(vk->dev, p.mem, nullptr);
       p = Pre{};
     }
+#if !DSPERATE_PI4
     pre_scale = 0;
+#endif
   }
+#if DSPERATE_PI4
+  // The images at a scale in half units, made on first use: 7 MB at 3x. The 2D filter's corners are a set of their
+  // own at the screen's size (kCorners).
+  static constexpr u32 kCorners = 0x102, kSmall = 0x202;   // kSmall: what a screen filter's glow is made from
+  bool ensure_pre(u32 key) {
+    if (pre.count(key)) return true;
+    const u32 scale2 = key & 0xFFu;
+#else
   // The images at `scale2` (half units), made on first use and again when the raster's scale changes (frames in flight first).
   bool ensure_pre(u32 scale2) {
+#endif
     if (pre_failed) return false;
+#if DSPERATE_PI4
+    PreSet set;
+    auto fail = [&](const char* what) { std::fprintf(stderr, "gpu present: the 3D merge at the layer's scale is off (%s)\n", what); drop_pre(set); pre_failed = true; return false; };
+#else
     if (pre_scale == scale2) return true;
     for (int s = 0; s < kSlots; ++s) if (fence_live[s]) a->vkWaitForFences(vk->dev, 1, &fence[s], VK_TRUE, ~0ull);
     drop_pre();
     auto fail = [&](const char* what) { std::fprintf(stderr, "gpu present: the 3D merge at the layer's scale is off (%s)\n", what); drop_pre(); pre_failed = true; return false; };
+#endif
     if (!rp_pre) {
       VkAttachmentDescription at{}; at.format = VK_FORMAT_R8G8B8A8_UNORM; at.samples = VK_SAMPLE_COUNT_1_BIT;
       at.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; at.storeOp = VK_ATTACHMENT_STORE_OP_STORE;   // the quad covers it
@@ -167,7 +228,11 @@ struct GpuPresent::Impl {
       rci.subpassCount = 1; rci.pSubpasses = &sp; rci.dependencyCount = 2; rci.pDependencies = dep;
       if (a->vkCreateRenderPass(vk->dev, &rci, nullptr, &rp_pre) != VK_SUCCESS) { rp_pre = VK_NULL_HANDLE; return fail("render pass"); }
     }
+#if DSPERATE_PI4
+    for (auto& s : set.at) for (Pre& p : s) {
+#else
     for (auto& s : pre) for (Pre& p : s) {
+#endif
       VkImageCreateInfo ii{}; ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO; ii.imageType = VK_IMAGE_TYPE_2D; ii.format = VK_FORMAT_R8G8B8A8_UNORM;
       ii.extent = {128 * scale2, 96 * scale2, 1}; ii.mipLevels = 1; ii.arrayLayers = 1; ii.samples = VK_SAMPLE_COUNT_1_BIT; ii.tiling = VK_IMAGE_TILING_OPTIMAL;
       ii.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT; ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -187,7 +252,11 @@ struct GpuPresent::Impl {
       fci.attachmentCount = 1; fci.pAttachments = &p.view; fci.width = 128 * scale2; fci.height = 96 * scale2; fci.layers = 1;
       if (a->vkCreateFramebuffer(vk->dev, &fci, nullptr, &p.fb) != VK_SUCCESS) { p.fb = VK_NULL_HANDLE; return fail("framebuffer"); }
     }
+#if DSPERATE_PI4
+    pre.emplace(key, set);
+#else
     pre_scale = scale2;
+#endif
     return true;
   }
   VkSampler lsamp = VK_NULL_HANDLE;            // the layer is fetched by texel
@@ -215,6 +284,10 @@ struct GpuPresent::Impl {
   VkCommandBuffer cmd[kSlots]{};
   VkFence fence[kSlots]{};
   bool fence_live[kSlots] = {false, false};    // a submit is outstanding on this slot
+#if DSPERATE_PI4
+  ScanoutOut::Part part[ScanoutOut::PARTS] = {};   // set_parts()
+  int parts = 0;
+#endif
   int pending_buf = -1;                        // tier buffer of the frame in flight, not yet end_frame()'d
   int pending_slot = -1;
   u64 frame = 0;
@@ -227,13 +300,21 @@ struct GpuPresent::Impl {
   bool ok() const { return pipe[0] != VK_NULL_HANDLE; }
 
   // kind 0 opaque view, 1 fading view, 2 overlay.
+#if DSPERATE_PI4
+  VkPipeline make_pipeline(u32 filter, int kind, bool merge = false, u32 feat = 255u, VkRenderPass pass = VK_NULL_HANDLE, bool own = false) {
+#else
   VkPipeline make_pipeline(u32 filter, int kind, bool merge = false, u32 feat = 255u, VkRenderPass pass = VK_NULL_HANDLE) {
+#endif
     VkPipelineShaderStageCreateInfo st[2]{};
     for (int i = 0; i < 2; ++i) { st[i].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; st[i].pName = "main"; }
     const u32 consts[2] = {filter, feat};
     const VkSpecializationMapEntry me[2] = {{0, 0, sizeof(u32)}, {1, sizeof(u32), sizeof(u32)}};
     const VkSpecializationInfo spec{2, me, sizeof consts, consts};
+#if DSPERATE_PI4
+    st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = own ? vmod_v3d : vmod; st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = own ? fmod_v3d : merge ? fmod_merge : fmod; st[1].pSpecializationInfo = &spec;
+#else
     st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = vmod; st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = merge ? fmod_merge : fmod; st[1].pSpecializationInfo = &spec;
+#endif
     VkPipelineVertexInputStateCreateInfo vin{}; vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     VkPipelineInputAssemblyStateCreateInfo ia{}; ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO; ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
     VkPipelineViewportStateCreateInfo vs{}; vs.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO; vs.viewportCount = 1; vs.scissorCount = 1;
@@ -305,10 +386,18 @@ struct GpuPresent::Impl {
   }
 
   void drop_import(Imported& b) {
+#if DSPERATE_PI4
+    if (b.fb_srgb) a->vkDestroyFramebuffer(vk->dev, b.fb_srgb, nullptr);
+    if (b.view_srgb) a->vkDestroyImageView(vk->dev, b.view_srgb, nullptr);
+    b.fb_srgb = VK_NULL_HANDLE; b.view_srgb = VK_NULL_HANDLE;
+#endif
     if (b.fb) a->vkDestroyFramebuffer(vk->dev, b.fb, nullptr);
     if (b.view) a->vkDestroyImageView(vk->dev, b.view, nullptr);
     if (b.img) a->vkDestroyImage(vk->dev, b.img, nullptr);
     if (b.mem) a->vkFreeMemory(vk->dev, b.mem, nullptr);
+#if DSPERATE_PI4
+    b.holds = 0; b.area[0] = b.area[1] = 0;
+#endif
     b.fb = VK_NULL_HANDLE; b.view = VK_NULL_HANDLE; b.img = VK_NULL_HANDLE; b.mem = VK_NULL_HANDLE;
   }
 
@@ -334,6 +423,12 @@ struct GpuPresent::Impl {
     VkImageCreateInfo ii{};
     ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ii.pNext = &ext;
+#if DSPERATE_PI4
+    // V3D writes the screen filters through an sRGB view of the same memory.
+    const VkFormat both[2] = {fmt, VK_FORMAT_B8G8R8A8_SRGB};
+    VkImageFormatListCreateInfo fl{}; fl.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO; fl.viewFormatCount = 2; fl.pViewFormats = both;
+    if (v3d) { fl.pNext = ext.pNext; ext.pNext = &fl; ii.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT; }
+#endif
     ii.imageType = VK_IMAGE_TYPE_2D;
     ii.format = fmt;
     ii.extent = {p.width, p.height, 1};
@@ -371,13 +466,24 @@ struct GpuPresent::Impl {
     VkFramebufferCreateInfo fci{}; fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO; fci.renderPass = rp;
     fci.attachmentCount = 1; fci.pAttachments = &b.view; fci.width = p.width; fci.height = p.height; fci.layers = 1;
     if (a->vkCreateFramebuffer(vk->dev, &fci, nullptr, &b.fb) != VK_SUCCESS) { if (why) *why = "vkCreateFramebuffer on the import failed"; drop_import(b); return false; }
+#if DSPERATE_PI4
+    if (v3d && rp_srgb) {   // without it the filters encode for themselves
+      vi.format = VK_FORMAT_B8G8R8A8_SRGB; fci.renderPass = rp_srgb; fci.pAttachments = &b.view_srgb;
+      if (a->vkCreateImageView(vk->dev, &vi, nullptr, &b.view_srgb) != VK_SUCCESS) b.view_srgb = VK_NULL_HANDLE;
+      else if (a->vkCreateFramebuffer(vk->dev, &fci, nullptr, &b.fb_srgb) != VK_SUCCESS) b.fb_srgb = VK_NULL_HANDLE;
+    }
+#endif
     VkDescriptorBufferInfo dbi{}; dbi.buffer = gpu::vk::vk_buf(src); dbi.range = VK_WHOLE_SIZE;
     for (int s = 0; s < kSlots; ++s) for (int scr = 0; scr < 2; ++scr) {   // a set per screen: they differ in the 3D merge's layer (binding 6)
       VkDescriptorBufferInfo doi{}; doi.buffer = gpu::vk::vk_buf(over[s]); doi.range = VK_WHOLE_SIZE;
       VkDescriptorBufferInfo dti{}; dti.buffer = gpu::vk::vk_buf(tab[s]); dti.range = VK_WHOLE_SIZE;
       const VkDescriptorBufferInfo* bi[kBindings] = {&dbi, &doi, &dti};
       // Binding 6 names a valid image until a merge frame gives it the raster's (only the merge pipeline reads it).
+#if DSPERATE_PI4
+      const VkDescriptorImageInfo ii[kImageBindings] = {{fsamp, fview, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {fsamp, fview_srgb, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {lsamp, fview, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {lsamp, fview, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {lsamp, fview, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {lsamp, fview, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {lsamp, fview, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+#else
       const VkDescriptorImageInfo ii[kImageBindings] = {{fsamp, fview, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {fsamp, fview_srgb, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {lsamp, fview, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {lsamp, fview, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+#endif
       VkWriteDescriptorSet w[kBindings + kImageBindings]{};
       for (u32 i = 0; i < kBindings + kImageBindings; ++i) {
         w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = b.set[s][scr]; w[i].dstBinding = i + 1; w[i].descriptorCount = 1;
@@ -455,7 +561,11 @@ struct GpuPresent::Impl {
     for (VkPipeline p : pipe_merge) if (p) a->vkDestroyPipeline(vk->dev, p, nullptr);
     for (auto& kv : pipe_feat) if (kv.second) a->vkDestroyPipeline(vk->dev, kv.second, nullptr);
     if (fmod_merge) a->vkDestroyShaderModule(vk->dev, fmod_merge, nullptr);
+#if DSPERATE_PI4
+    for (auto& kv : pre) drop_pre(kv.second);
+#else
     drop_pre();
+#endif
     if (rp_pre) a->vkDestroyRenderPass(vk->dev, rp_pre, nullptr);
     if (fview) a->vkDestroyImageView(vk->dev, fview, nullptr);
     if (fview_srgb) a->vkDestroyImageView(vk->dev, fview_srgb, nullptr);
@@ -468,6 +578,17 @@ struct GpuPresent::Impl {
     if (layout) a->vkDestroyPipelineLayout(vk->dev, layout, nullptr);
     if (dsl) a->vkDestroyDescriptorSetLayout(vk->dev, dsl, nullptr);
     if (vmod) a->vkDestroyShaderModule(vk->dev, vmod, nullptr);
+#if DSPERATE_PI4
+    for (auto& q : pipe_2d) if (q.second) a->vkDestroyPipeline(vk->dev, q.second, nullptr);
+    for (auto& q : pipe_screen) if (q.second) a->vkDestroyPipeline(vk->dev, q.second, nullptr);
+    for (Pattern& p : patterns) drop_pattern(p);
+    if (psamp) a->vkDestroySampler(vk->dev, psamp, nullptr);
+    if (rp_pat) a->vkDestroyRenderPass(vk->dev, rp_pat, nullptr);
+    if (rp_srgb) a->vkDestroyRenderPass(vk->dev, rp_srgb, nullptr);
+    for (VkPipeline q : pipe_v3d) if (q) a->vkDestroyPipeline(vk->dev, q, nullptr);
+    if (vmod_v3d) a->vkDestroyShaderModule(vk->dev, vmod_v3d, nullptr);
+    if (fmod_v3d) a->vkDestroyShaderModule(vk->dev, fmod_v3d, nullptr);
+#endif
     if (fmod) a->vkDestroyShaderModule(vk->dev, fmod, nullptr);
     if (src) dev->free(src);
     if (frames) {
@@ -530,6 +651,9 @@ std::unique_ptr<GpuPresent> GpuPresent::open(ScanoutOut& out, std::string* why) 
     if (d.a->vkCreateSampler(d.vk->dev, &sci, nullptr, &d.lsamp) != VK_SUCCESS) return fail("layer sampler failed");
   }
 
+#if DSPERATE_PI4
+  { const char* e = std::getenv("DS_PRESENT_V3D"); d.v3d = d.dev->limits().vendor_id == 0x14E4u && !(e && std::atoi(e) == 0); }
+#endif
   VkShaderModuleCreateInfo si{}; si.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
   si.codeSize = static_cast<size_t>(ds_present_vert_end - ds_present_vert_data);
   si.pCode = reinterpret_cast<const u32*>(ds_present_vert_data);
@@ -565,6 +689,12 @@ std::unique_ptr<GpuPresent> GpuPresent::open(ScanoutOut& out, std::string* why) 
   VkRenderPassCreateInfo rci{}; rci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO; rci.attachmentCount = 1; rci.pAttachments = &at;
   rci.subpassCount = 1; rci.pSubpasses = &sp; rci.dependencyCount = 1; rci.pDependencies = &dep;
   if (d.a->vkCreateRenderPass(d.vk->dev, &rci, nullptr, &d.rp) != VK_SUCCESS) return fail("render pass failed");
+#if DSPERATE_PI4
+  if (d.v3d) {
+    at.format = VK_FORMAT_B8G8R8A8_SRGB;
+    if (d.a->vkCreateRenderPass(d.vk->dev, &rci, nullptr, &d.rp_srgb) != VK_SUCCESS) d.rp_srgb = VK_NULL_HANDLE;
+  }
+#endif
 
   // Nearest at open (the filters' variants on first use).
   d.pipe[0] = d.make_pipeline(0, 0);
@@ -652,6 +782,18 @@ bool GpuPresent::reimport(ScanoutOut& out) {
 
 void GpuPresent::flush(ScanoutOut& out) { d_->retire(out); }
 
+#if DSPERATE_PI4
+void GpuPresent::set_filter_2d(u32 level) {
+  static const bool env = std::getenv("DS_2D_FILTER") != nullptr;   // which then has the say
+  if (!env) d_->filter_2d.store(std::min(level, 6u), std::memory_order_relaxed);
+}
+void GpuPresent::set_parts(const ScanoutOut::Part* p, int n) {
+  d_->parts = std::clamp(n, 0, ScanoutOut::PARTS);
+  for (int k = 0; k < d_->parts; ++k) d_->part[k] = p[k];
+}
+bool GpuPresent::filter_2d_supported() const { return d_->v3d; }
+
+#endif
 bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* views, int nviews, int rot, int lw, int lh, u8 inset_alpha,
                          SDL_Rect drawn, u32 grid, const gpu::kern::ColourLut* colour, u32 filter, const Merge3D* merge) {
   Impl& d = *d_;
@@ -685,6 +827,9 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
   // DS_PRESENT_DUP_STAT=1: per 600 presents of this window, how many were such duplicates, and how many more
   // had the same 2D with another 3D frame.
   u64 kh = 1469598103934665603ull, kg[2] = {0, 0};
+#if DSPERATE_PI4
+  u64 fb_h[2] = {0, 0};   // of a shown screen's frame and its colour correction
+#endif
   bool any_merge = false;
   const bool overlay_busy = drawn.w > 0 && drawn.h > 0;
   {
@@ -706,9 +851,20 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
       kh = (h0 ^ (h1 << 1 | h1 >> 63) ^ (h2 << 2 | h2 >> 62) ^ (h3 << 3 | h3 >> 61)) * 1099511628211ull;
     };
     bool seen[2] = {false, false};
+#if !DSPERATE_PI4
     const u32 frame_meta[8] = {static_cast<u32>(nviews), static_cast<u32>(rot), static_cast<u32>(lw), static_cast<u32>(lh), inset_alpha, grid, filter, colour ? 1u : 0u};
     mix(frame_meta, 8);
+#endif
     if (colour) mix(colour, sizeof(*colour) / sizeof(u32));
+#if DSPERATE_PI4
+    const u64 colour_h = kh;
+    const u32 frame_meta[8] = {static_cast<u32>(nviews), static_cast<u32>(rot), static_cast<u32>(lw), static_cast<u32>(lh), inset_alpha, grid, filter | (d.filter_2d.load(std::memory_order_relaxed) << 8), colour ? 1u : 0u};
+    mix(frame_meta, 8);
+    for (int k = 0; k < d.parts; ++k) {
+      static_assert(sizeof(ScanoutOut::Part) == 8 * sizeof(u32));
+      mix(&d.part[k], 8);
+    }
+#endif
     for (int v = 0; v < nviews; ++v) {
       const int k = views[v].screen & 1;
       const u32 meta[8] = {static_cast<u32>(views[v].screen), static_cast<u32>(views[v].rect.x), static_cast<u32>(views[v].rect.y), static_cast<u32>(views[v].rect.w), static_cast<u32>(views[v].rect.h),
@@ -716,7 +872,13 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
       mix(meta, 8);
       if (!views[v].shown || seen[k]) continue;
       seen[k] = true;
+#if DSPERATE_PI4
+      const u64 before = kh;
+      kh = colour_h; mix(fb[k], 49152); fb_h[k] = kh | 1u;
+      kh = (before ^ kh) * 0x9E3779B97F4A7C15ull;
+#else
       mix(fb[k], 49152);
+#endif
       if (merge && merge->s[k].view && merge->s[k].words && merge->s[k].lines) {
         const Merge3D::Screen& m = merge->s[k];
         mix(m.words, 49152); mix(m.lines, 192); if (m.coords) mix(m.coords, 49152);
@@ -763,6 +925,9 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
   if (!px) return false;
   u64 t2 = now(); d.t_begin += t2 - t1;
   const int buf = out.current();
+#if DSPERATE_PI4
+  out.set_parts(d.part, d.parts);
+#endif
   if (buf < 0 || buf >= d.nbufs) { out.end_frame(); return false; }
   const int slot = static_cast<int>(d.frame % kSlots);
   if (d.fence_live[slot]) { a.vkWaitForFences(d.vk->dev, 1, &d.fence[slot], VK_TRUE, ~0ull); d.fence_live[slot] = false; }
@@ -867,6 +1032,24 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
   bool cover[2] = {false, false};         // per view: the seams of that filter by coverage in the merge itself (FEAT bit 15)
   bool vgrid[2] = {false, false};
   bool need_image = false;
+#if DSPERATE_PI4
+  // The 2D filter: a screen on a view larger than itself is drawn first at 3x (its 3D layer's scale, if more; 2x for a
+  // view under 1.5x, whose pixels the seams' two texels each way then still cover), filtered, and the view takes that
+  // by the blended seams, as a merged one's. On a view of the picture's own size those are its texels as they are.
+  // Its picture's scale in half units, by screen; 0: not filtered.
+  u32 smooth2[2] = {0, 0};
+  d.trim_patterns();
+  Impl::Pattern* pattern[2] = {nullptr, nullptr};
+  const u32 level2d = d.v3d ? d.filter_2d.load(std::memory_order_relaxed) : 0u;
+  for (int v = 0; level2d && v < std::min(nviews, 2); ++v) {
+    const SDL_Rect& r = views[v].rect;
+    const int scr = views[v].screen & 1;
+    if (!views[v].shown || views[v].plain || r.w <= 256 || r.h <= 192) continue;
+    const u32 s2 = merging[scr] ? std::clamp(merge->s[scr].scale2, 6u, 8u) : level2d >= 3 ? 2u : r.w < 384 || r.h < 288 || (r.w == 512 && r.h == 384) ? 4u : 6u;
+    if (d.ensure_pre(s2) && d.ensure_pre(Impl::kCorners) && d.filter_2d_pipeline(0) &&
+        (level2d < 3 || (d.screen_filter(level2d, false, merging[scr], false) && (!Impl::glows(level2d) || (d.ensure_pre(Impl::kSmall) && d.screen_pipeline(10, level2d, false, d.rp_pre))) && (pattern[scr] = d.ensure_pattern(level2d, r.w, r.h))))) smooth2[scr] = s2;
+  }
+#endif
   for (int v = 0; v < std::min(nviews, 2); ++v) {
     const SDL_Rect& r = views[v].rect;
     vfilter[v] = views[v].plain ? kNearest : filter & 3u; vgrid[v] = views[v].grid && !views[v].plain;
@@ -882,12 +1065,27 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
     // finer, a whole fraction of it, or at a half step (its texels do not hold the DS pixels' edges either), are
     // made in the merge itself (present.frag merge3d_cover): the 3D by the panel pixel, the 2D's seams by coverage.
     const int scr = views[v].screen & 1;
+#if DSPERATE_PI4
+    if (smooth2[scr]) {
+      vfilter[v] = kNearest; vgrid[v] = false; mfilt[v] = kSeamBlend;
+      continue;
+    }
+#endif
     if (views[v].shown && r.w > 0 && r.h > 0 && merging[scr] && (filter & 3u) != kNearest && !views[v].plain) {
       const u32 s2 = merge->s[scr].scale2;
       const int lw3 = 128 * static_cast<int>(s2), lh3 = 96 * static_cast<int>(s2);
       const bool ds_whole = r.w % 256 == 0 && r.h % 192 == 0, finer = r.w <= lw3 && r.h <= lh3, multiple = r.w % lw3 == 0 && r.h % lh3 == 0;
       u32 mf = filter & 3u;
+#if DSPERATE_PI4
+      if (d.v3d) {
+        // Reading every texel a pixel covers took V3D 100 ms a frame. The merge at the layer's scale and the seams over
+        // it (present_v3d.frag KIND 1: a pixel's two nearest texels each way, by their part of it) are the box down to
+        // half the layer's size; only a view at the layer's size or a multiple of it has nothing to filter.
+        if (mf != kBilinear && multiple) mf = kNearest;
+      } else if (mf != kBilinear) {
+#else
       if (mf != kBilinear) {
+#endif
         if (!ds_whole && r.w >= 256 && r.h >= 192 && (finer || multiple || (s2 & 1))) cover[v] = d.merge_pipeline(false) != VK_NULL_HANDLE;
         else if (finer || multiple || (s2 & 1)) mf = kNearest;
       }
@@ -941,25 +1139,208 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
   // A merged screen on a view of at least twice its 3D layer's pixels: merged first at the layer's scale, in a
   // pass of its own (Impl::pre).
   bool premerged[2] = {false, false};
+#if DSPERATE_PI4
+  for (auto& q : d.direct) q.on = false;
+  bool moved[2];
+  for (int k = 0; k < 2; ++k) { moved[k] = fb_h[k] != d.last_h[k]; d.last_h[k] = fb_h[k]; }
+  static const bool direct_ok = [] { const char* e = std::getenv("DS_2D_DIRECT"); return !e || std::atoi(e) != 0; }();
+#endif
   for (int v = 0; v < std::min(nviews, 2); ++v) {
     const SDL_Rect& r = views[v].rect;
     const int scr = views[v].screen & 1;
+#if DSPERATE_PI4
+    if (!views[v].shown || r.w <= 0 || r.h <= 0 || !(merging[scr] || smooth2[scr]) || premerged[scr] || vfilter[v] != kNearest || cover[v]) continue;
+    const u32 s2 = smooth2[scr] ? smooth2[scr] : merge->s[scr].scale2;
+    if (mfilt[v] == kNearest && !smooth2[scr]) {   // a filtered view always takes the pass
+#else
     if (!views[v].shown || r.w <= 0 || r.h <= 0 || !merging[scr] || premerged[scr] || vfilter[v] != kNearest || cover[v]) continue;
     const u32 s2 = merge->s[scr].scale2;
     if (mfilt[v] == kNearest) {   // a filtered view always takes the pass
+#endif
       // Not at a half step: its texels do not hold the DS pixels' edges, so the view would show the 2D's edges moved.
       if ((s2 & 1) || s2 < 2 || s2 > 15 || 128 * static_cast<int>(s2) > r.w || 96 * static_cast<int>(s2) > r.h) continue;
       if (static_cast<s64>(r.w) * r.h < 2 * static_cast<s64>(128 * s2) * (96 * s2)) continue;
     }
+#if DSPERATE_PI4
+    if (!smooth2[scr] && (!d.merge_pipeline(false) || !d.ensure_pre(s2))) continue;
+    const u32 pfeat = merging[scr] ? merge_feat(scr, SDL_Rect{0, 0, static_cast<int>(128 * s2), static_cast<int>(96 * s2)}) : 0u;
+    const VkPipeline ps = !smooth2[scr] ? VK_NULL_HANDLE : level2d == 4 ? d.screen_pipeline(9, merging[scr] ? 1u | (pfeat & 0x10F0u) : 0u, false, d.rp_pre)
+                                                         : d.filter_2d_pipeline(merging[scr] ? 1u | (pfeat & 0x10F0u) : 0u, level2d >= 3);
+    const VkPipeline pn = ps && level2d >= 3 ? ps : ps ? d.filter_2d_pipeline(merging[scr] ? 1u | (pfeat & 0x10F0u) : 0u, true) : VK_NULL_HANDLE;
+    if (smooth2[scr] && (!ps || !pn)) continue;
+    const VkPipeline p3 = ps ? ps : (pfeat & (8u | 16u | 32u | 64u | 128u | 0x1000u)) == 0u ? d.v3d_pipeline(2) : VK_NULL_HANDLE;
+    VkPipeline pp = p3 ? p3 : d.feat_pipeline(0, false, true, pfeat, true);
+#else
     if (!d.merge_pipeline(false) || !d.ensure_pre(s2)) continue;
     VkPipeline pp = d.feat_pipeline(0, false, true, merge_feat(scr, SDL_Rect{0, 0, static_cast<int>(128 * s2), static_cast<int>(96 * s2)}), true);
+#endif
     if (!pp) continue;
+#if DSPERATE_PI4
+    // The 2D filter's work that a frame before did: the picture of a screen without 3D, else its corners.
+    const u64 ckey = (fb_h[scr] ^ level2d * 0xC2B2AE3D27D4EB4Full) | 1u, pkey = (ckey ^ s2 * 0x165667B19E3779F9ull) | 1u;
+    int has = -1, hasc = -1;
+    if (ps) for (int k = 0; k < kSlots; ++k) {
+      if (!merging[scr] && d.picture_of[k][scr] == pkey) has = k;
+      if (d.corners_of[k][scr] == ckey) hasc = k;
+    }
+    // Drawn in the output's pass (Impl::direct).
+    Impl::Direct& dr = d.direct[scr];
+    if (ps && level2d < 3 && has < 0 && direct_ok && (merging[scr] || moved[scr]) && r.w == static_cast<int>(128 * s2) && r.h == static_cast<int>(96 * s2) && !(views[v].blends && inset_alpha < 255)) {
+      const u32 f = merging[scr] ? 1u | (pfeat & 0x10F0u) : 0u;
+      dr.pipe[1] = d.filter_2d_pipeline(f, false, true); dr.pipe[0] = d.filter_2d_pipeline(f, true, true);
+      dr.on = dr.pipe[0] && dr.pipe[1];
+    }
+    if (has < 0) d.picture_of[slot][scr] = ps && !merging[scr] && !dr.on ? pkey : 0;
+    const Impl::Pre& pi = d.pre.at(s2).at[has < 0 ? slot : has][scr];
+    const VkDescriptorImageInfo mi{mfilt[v] != kNearest && !(smooth2[scr] && level2d == 3) ? d.fsamp : d.lsamp, mfilt[v] == kSeamLinear || (smooth2[scr] && level2d >= 3) ? pi.view_srgb : pi.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+#else
     const Impl::Pre& pi = d.pre[slot][scr];
     const VkDescriptorImageInfo mi{mfilt[v] != kNearest ? d.fsamp : d.lsamp, mfilt[v] == kSeamLinear ? pi.view_srgb : pi.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+#endif
     VkWriteDescriptorSet w{}; w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = d.bufs[buf].set[slot][scr]; w.dstBinding = 7; w.descriptorCount = 1;
     w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &mi;
     a.vkUpdateDescriptorSets(d.vk->dev, 1, &w, 0, nullptr);
+#if DSPERATE_PI4
+    const bool glow = smooth2[scr] && Impl::glows(level2d);
+    if (smooth2[scr] && level2d >= 3) {
+      Impl::Pattern& pt = *pattern[scr];
+      const VkDescriptorImageInfo ni{d.psamp, pt.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+      w.dstBinding = 9; w.pImageInfo = &ni;
+      a.vkUpdateDescriptorSets(d.vk->dev, 1, &w, 0, nullptr);
+      if (const VkPipeline pp11 = pt.drawn ? VK_NULL_HANDLE : d.screen_pipeline(11, level2d, false, d.rp_pat)) {
+        const u32 tw = pt.cols * pt.levels;
+        VkRenderPassBeginInfo tb{}; tb.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO; tb.renderPass = d.rp_pat; tb.framebuffer = pt.fb; tb.renderArea = {{0, 0}, {tw, pt.rows}};
+        a.vkCmdBeginRenderPass(cb, &tb, VK_SUBPASS_CONTENTS_INLINE);
+        const VkViewport tv{0, 0, static_cast<float>(tw), static_cast<float>(pt.rows), 0, 1};
+        a.vkCmdSetViewport(cb, 0, 1, &tv);
+        a.vkCmdSetScissor(cb, 0, 1, &tb.renderArea);
+        a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pp11);
+        a.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 1, &d.bufs[buf].set[slot][scr], 0, nullptr);
+        Push pt2{};
+        pt2.rect[2] = static_cast<s32>(tw); pt2.rect[3] = static_cast<s32>(pt.rows); pt2.a[0] = pt2.a[2] = tw; pt2.a[1] = pt2.a[3] = pt.rows;
+        pt2.b[1] = pt.levels; pt2.s[0] = pt2.s[1] = 1.0f;
+        pt2.s[2] = static_cast<float>(pt.w) / 256.0f; pt2.s[3] = static_cast<float>(pt.h) / 192.0f;
+        a.vkCmdPushConstants(cb, d.layout, stages, 0, sizeof pt2, &pt2);
+        a.vkCmdDraw(cb, 4, 1, 0, 0);
+        a.vkCmdEndRenderPass(cb);
+        pt.drawn = true;
+      }
+    }
+    if (glow) {
+      const VkDescriptorImageInfo ni[2] = {{d.fsamp, d.pre.at(Impl::kCorners).at[slot][scr].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                                           {d.fsamp, d.pre.at(Impl::kSmall).at[slot][scr].view_srgb, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+      w.dstBinding = 8; w.pImageInfo = &ni[0];
+      a.vkUpdateDescriptorSets(d.vk->dev, 1, &w, 0, nullptr);
+      w.dstBinding = 10; w.pImageInfo = &ni[1];
+      a.vkUpdateDescriptorSets(d.vk->dev, 1, &w, 0, nullptr);
+    }
+    if (has >= 0) { premerged[scr] = true; continue; }
+    if (ps && level2d < 3) {
+      const Impl::Pre& ci = d.pre.at(Impl::kCorners).at[hasc < 0 ? slot : hasc][scr];
+      const VkDescriptorImageInfo ni{d.lsamp, ci.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+      w.dstBinding = 8; w.pImageInfo = &ni;
+      a.vkUpdateDescriptorSets(d.vk->dev, 1, &w, 0, nullptr);
+    }
+    if (ps && level2d < 3) d.find_blocks(fb[scr]);
+    // Draws over the blocks of a kind, `cell` pixels each.
+    const auto draw_blocks = [&](int k, int cell) {
+      for (const SDL_Rect& q : d.blocks[k]) {
+        const VkRect2D sc{{q.x * cell, q.y * cell}, {static_cast<u32>(q.w * cell), static_cast<u32>(q.h * cell)}};
+        a.vkCmdSetScissor(cb, 0, 1, &sc);
+        a.vkCmdDraw(cb, 4, 1, 0, 0);
+      }
+    };
+    if (ps && level2d < 3 && hasc < 0) {   // the corners first, a pixel each; the plain blocks' are never read
+      const Impl::Pre& ci = d.pre.at(Impl::kCorners).at[slot][scr];
+      d.corners_of[slot][scr] = ckey;
+      VkRenderPassBeginInfo cbi{}; cbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO; cbi.renderPass = d.rp_pre; cbi.framebuffer = ci.fb; cbi.renderArea = {{0, 0}, {256, 192}};
+      a.vkCmdBeginRenderPass(cb, &cbi, VK_SUBPASS_CONTENTS_INLINE);
+      const VkViewport cvp{0, 0, 256, 192, 0, 1};
+      a.vkCmdSetViewport(cb, 0, 1, &cvp);
+      a.vkCmdSetScissor(cb, 0, 1, &cbi.renderArea);
+      a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.v3d_pipeline(5));
+      a.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 1, &d.bufs[buf].set[slot][scr], 0, nullptr);
+      Push pf{};
+      pf.rect[2] = 256; pf.rect[3] = 192; pf.a[0] = pf.a[2] = 256; pf.a[1] = pf.a[3] = 192;
+      pf.b[2] = static_cast<u32>(slot) * kSlotWords + static_cast<u32>(scr) * kFrameWords; pf.b[3] = level2d;
+      pf.s[0] = pf.s[1] = 1.0f;
+      a.vkCmdPushConstants(cb, d.layout, stages, 0, sizeof pf, &pf);
+      draw_blocks(1, 8);
+      a.vkCmdEndRenderPass(cb);
+    }
+#endif
     const u32 pw = 128 * s2, ph = 96 * s2;
+#if DSPERATE_PI4
+    if (dr.on) {
+      dr.blocks[0] = d.blocks[0]; dr.blocks[1] = d.blocks[1];
+      dr.b[0] = (static_cast<u32>(slot) * kSlotPlanes + kMergePlane + static_cast<u32>(scr)) * kFrameWords;
+      dr.b[1] = static_cast<u32>(slot) * kSlotWords + static_cast<u32>(scr) * kFrameWords;
+      dr.b[2] = (static_cast<u32>(slot) * kSlotPlanes + kLinePlane) * kFrameWords + static_cast<u32>(scr) * 192;
+      dr.s[0] = 256.0f / static_cast<float>(pw); dr.s[1] = 192.0f / static_cast<float>(ph);
+      dr.s[2] = (merging[scr] ? static_cast<float>(merge->s[scr].scale2) : static_cast<float>(s2)) * 0.5f;
+      continue;
+    }
+    if (ps && level2d >= 3) {
+      // A screen filter's picture: with a glow, first at the screen's size, its glow from that, and the picture with it in.
+      const u32 whole = merging[scr] ? 1u | (pfeat & 0x10F0u) : 0u;
+      static const bool by_block = [] { const char* e = std::getenv("DS_MERGE_BLOCKS"); return !e || std::atoi(e) != 0; }();
+      const bool blocks = merging[scr] && by_block && (pfeat & 0x1020u) == 0u;
+      if (blocks) d.find_merge_blocks(merge->s[scr].words);
+      const auto draw = [&](const Impl::Pre& to, u32 scale2, u32 more) {
+        const u32 pw = 128 * scale2, ph = 96 * scale2;
+        VkRenderPassBeginInfo pb{}; pb.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO; pb.renderPass = d.rp_pre; pb.framebuffer = to.fb; pb.renderArea = {{0, 0}, {pw, ph}};
+        a.vkCmdBeginRenderPass(cb, &pb, VK_SUBPASS_CONTENTS_INLINE);
+        const VkViewport pvp{0, 0, static_cast<float>(pw), static_cast<float>(ph), 0, 1};
+        a.vkCmdSetViewport(cb, 0, 1, &pvp);
+        a.vkCmdSetScissor(cb, 0, 1, &pb.renderArea);
+        a.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 1, &d.bufs[buf].set[slot][scr], 0, nullptr);
+        Push pq{};
+        pq.rect[2] = static_cast<s32>(pw); pq.rect[3] = static_cast<s32>(ph);
+        pq.a[0] = pq.a[2] = pw; pq.a[1] = pq.a[3] = ph;
+        pq.b[1] = (static_cast<u32>(slot) * kSlotPlanes + kMergePlane + static_cast<u32>(scr)) * kFrameWords;
+        pq.b[2] = static_cast<u32>(slot) * kSlotWords + static_cast<u32>(scr) * kFrameWords;
+        pq.b[3] = (static_cast<u32>(slot) * kSlotPlanes + kLinePlane) * kFrameWords + static_cast<u32>(scr) * 192;
+        pq.s[0] = pq.s[1] = 2.0f / static_cast<float>(scale2);
+        pq.s[2] = (merging[scr] ? static_cast<float>(merge->s[scr].scale2) : static_cast<float>(scale2)) * 0.5f;
+        a.vkCmdPushConstants(cb, d.layout, stages, 0, sizeof pq, &pq);
+        const u32 kind = level2d == 4 ? 9 : 7;
+        if (!blocks) {
+          const VkPipeline pk = d.screen_pipeline(kind, whole | more, false, d.rp_pre);
+          a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pk ? pk : ps);
+          a.vkCmdDraw(cb, 4, 1, 0, 0);
+        } else for (int k = 0; k < 5; ++k) {
+          if (d.merge_blocks[k].empty()) continue;
+          const VkPipeline pk = d.screen_pipeline(kind, (k == 0 ? 0u : k == 1 ? 3u : k == 2 ? 5u : k == 3 && !bright[scr] ? 9u : whole) | more, false, d.rp_pre);
+          a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pk ? pk : ps);
+          const int cell = static_cast<int>(scale2) * 4;
+          for (const SDL_Rect& q : d.merge_blocks[k]) {
+            const VkRect2D sc{{q.x * cell, q.y * cell}, {static_cast<u32>(q.w * cell), static_cast<u32>(q.h * cell)}};
+            a.vkCmdSetScissor(cb, 0, 1, &sc);
+            a.vkCmdDraw(cb, 4, 1, 0, 0);
+          }
+        }
+        a.vkCmdEndRenderPass(cb);
+      };
+      if (glow) {
+        draw(d.pre.at(Impl::kSmall).at[slot][scr], 2, 0);
+        d.corners_of[slot][scr] = 0;   // the corners' place
+        VkRenderPassBeginInfo gbi{}; gbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO; gbi.renderPass = d.rp_pre; gbi.framebuffer = d.pre.at(Impl::kCorners).at[slot][scr].fb; gbi.renderArea = {{0, 0}, {132, 100}};   // half the size, and a little past its edge for the sampler
+        a.vkCmdBeginRenderPass(cb, &gbi, VK_SUBPASS_CONTENTS_INLINE);
+        const VkViewport gvp{0, 0, 132, 100, 0, 1};
+        a.vkCmdSetViewport(cb, 0, 1, &gvp);
+        a.vkCmdSetScissor(cb, 0, 1, &gbi.renderArea);
+        a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, d.screen_pipeline(10, level2d, false, d.rp_pre));
+        Push pg{};
+        pg.rect[2] = pg.a[0] = pg.a[2] = 132; pg.rect[3] = pg.a[1] = pg.a[3] = 100; pg.s[0] = pg.s[1] = 2.0f;
+        a.vkCmdPushConstants(cb, d.layout, stages, 0, sizeof pg, &pg);
+        a.vkCmdDraw(cb, 4, 1, 0, 0);
+        a.vkCmdEndRenderPass(cb);
+      }
+      draw(pi, s2, glow ? 0x2000u : 0u);
+      premerged[scr] = true;
+      continue;
+    }
+#endif
     VkRenderPassBeginInfo pb{}; pb.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO; pb.renderPass = d.rp_pre; pb.framebuffer = pi.fb; pb.renderArea = {{0, 0}, {pw, ph}};
     a.vkCmdBeginRenderPass(cb, &pb, VK_SUBPASS_CONTENTS_INLINE);
     const VkViewport pvp{0, 0, static_cast<float>(pw), static_cast<float>(ph), 0, 1};
@@ -971,24 +1352,129 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
     Push pq{};
     pq.rect[2] = static_cast<s32>(pw); pq.rect[3] = static_cast<s32>(ph);
     pq.a[0] = pq.a[2] = pw; pq.a[1] = pq.a[3] = ph;
+#if DSPERATE_PI4
+    pq.b[1] = merging[scr] ? merge_words(scr) : 0u;
+#else
     pq.b[1] = merge_words(scr);
+#endif
     pq.b[2] = static_cast<u32>(slot) * kSlotWords + static_cast<u32>(scr) * kFrameWords;
     pq.b[3] = 256u << 16;
     pq.s[0] = 256.0f / static_cast<float>(pw); pq.s[1] = 192.0f / static_cast<float>(ph);
     pq.s[2] = 0.5f / static_cast<float>(pw);   pq.s[3] = 0.5f / static_cast<float>(ph);
+#if DSPERATE_PI4
+    if (p3) pq.s[2] = static_cast<float>(pw) / 256.0f, pq.b[1] = (static_cast<u32>(slot) * kSlotPlanes + kMergePlane + static_cast<u32>(scr)) * kFrameWords;
+    if (ps) {
+      pq.b[3] = (static_cast<u32>(slot) * kSlotPlanes + kLinePlane) * kFrameWords + static_cast<u32>(scr) * 192;
+      if (merging[scr]) pq.s[2] = static_cast<float>(merge->s[scr].scale2) * 0.5f;
+    }
+#endif
     a.vkCmdPushConstants(cb, d.layout, stages, 0, sizeof pq, &pq);
+#if DSPERATE_PI4
+    if (ps) {
+      draw_blocks(1, static_cast<int>(s2) * 4);
+      a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pn);
+      draw_blocks(0, static_cast<int>(s2) * 4);
+    } else a.vkCmdDraw(cb, 4, 1, 0, 0);
+#else
     a.vkCmdDraw(cb, 4, 1, 0, 0);
+#endif
     a.vkCmdEndRenderPass(cb);
     premerged[scr] = true;
   }
   if (premerged[0] || premerged[1]) ++d.pre_frames;
+#if DSPERATE_PI4
+  // Through the sRGB view where every view is a screen filter's and nothing goes over them.
+  bool srgb = level2d >= 3 && d.bufs[buf].fb_srgb && !has_over;
+  for (int v = 0; srgb && v < std::min(nviews, 2); ++v)
+    if (views[v].shown && views[v].rect.w > 0 && views[v].rect.h > 0) srgb = smooth2[views[v].screen & 1] && premerged[views[v].screen & 1] && !(views[v].blends && inset_alpha < 255);
+  if (srgb && !d.screen_filter(level2d, false, true, true)) srgb = false;
+#endif
   // Cleared to black (the letterbox) in the tile; nothing is loaded.
   VkClearValue black{};
+#if DSPERATE_PI4
+  VkRenderPassBeginInfo rb{}; rb.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO; rb.renderPass = srgb ? d.rp_srgb : d.rp; rb.framebuffer = srgb ? d.bufs[buf].fb_srgb : d.bufs[buf].fb;
+  rb.renderArea = {{0, 0}, {d.w, d.h}};
+  if (d.parts) {
+    // Only the tiles of the parts are drawn and stored (whole tiles: a clear of part of one would load it first).
+    int x0 = static_cast<int>(d.w), y0 = static_cast<int>(d.h), x1 = 0, y1 = 0;
+    for (int k = 0; k < d.parts; ++k) {
+      const ScanoutOut::Part& q = d.part[k];
+      x0 = std::min(x0, q.sx); y0 = std::min(y0, q.sy); x1 = std::max(x1, q.sx + q.sw); y1 = std::max(y1, q.sy + q.sh);
+    }
+    x0 = std::max(x0, 0) & ~63; y0 = std::max(y0, 0) & ~63;
+    x1 = std::min((x1 + 63) & ~63, static_cast<int>(d.w)); y1 = std::min((y1 + 63) & ~63, static_cast<int>(d.h));
+    if (x1 > x0 && y1 > y0) rb.renderArea = {{x0, y0}, {static_cast<u32>(x1 - x0), static_cast<u32>(y1 - y0)}};
+  }
+  rb.clearValueCount = 1; rb.pClearValues = &black;
+  // A screen filter's output is most of the panel's pixels. Where the buffer was last drawn with the same views, only
+  // they are drawn again, and not one whose picture the buffer has: a still screen, and the bars. By whole supertiles:
+  // the driver (v3dv, job_compute_frame_tiling) renders and stores all of each that an area touches, so what of it lay
+  // outside the area came out black. They are of 64x64 tiles, as many each way as leave under 256 of them.
+  VkRect2D areas[2] = {rb.renderArea, {}};
+  int nareas = 1;
+  {
+    Impl::Imported& b = d.bufs[buf];
+    const u64 had = b.holds, had_area[2] = {b.area[0], b.area[1]};
+    b.holds = 0;
+    static const bool again = [] { const char* e = std::getenv("DS_PRESENT_AREAS"); return !e || std::atoi(e) != 0; }();
+    if (srgb && !d.parts && again) {
+      const u32 tw = (d.w + 63) / 64, th = (d.h + 63) / 64;
+      u32 sw = 1, sh = 1;
+      while (((tw + sw - 1) / sw) * ((th + sh - 1) / sh) >= 256) { if (sw < sh) ++sw; else ++sh; }
+      const int gx = static_cast<int>(sw) * 64, gy = static_cast<int>(sh) * 64;
+      const auto mix = [](u64 h, u64 x) { h = (h ^ x) * 0x9E3779B97F4A7C15ull; return h ^ h >> 29; };
+      u64 key = mix(mix(level2d, static_cast<u64>(rot)), static_cast<u64>(lw) << 32 | static_cast<u32>(lh));
+      int box[2][4] = {}, n = 0;   // the views' tiles on the output
+      u64 has[2] = {};
+      for (int v = 0; v < std::min(nviews, 2); ++v) {
+        const SDL_Rect& r = views[v].rect;
+        if (!views[v].shown || r.w <= 0 || r.h <= 0) continue;
+        const int scr = views[v].screen & 1, x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+        key = mix(mix(mix(key, static_cast<u64>(scr)), static_cast<u64>(x0) << 32 | static_cast<u32>(y0)), static_cast<u64>(x1) << 32 | static_cast<u32>(y1));
+        int o[4] = {x0, y0, x1, y1};
+        if (rot == 90)       { o[0] = lh - y1; o[1] = x0;      o[2] = lh - y0; o[3] = x1; }
+        else if (rot == 180) { o[0] = lw - x1; o[1] = lh - y1; o[2] = lw - x0; o[3] = lh - y0; }
+        else if (rot == 270) { o[0] = y0;      o[1] = lw - x1; o[2] = y1;      o[3] = lw - x0; }
+        box[n][0] = std::max(o[0], 0) / gx * gx; box[n][1] = std::max(o[1], 0) / gy * gy;
+        box[n][2] = std::min((o[2] + gx - 1) / gx * gx, static_cast<int>(d.w)); box[n][3] = std::min((o[3] + gy - 1) / gy * gy, static_cast<int>(d.h));
+        has[n++] = merging[scr] ? mix(d.frame, 0x3D) | 1u : mix(fb_h[scr], 0x2D) | 1u;
+      }
+      bool ok = n > 0;
+      if (n == 2) {   // the second without the tiles the first has too, which draws both; so the first changes with either
+        int* const p = box[0]; int* const q = box[1];
+        if (p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3]) {
+          has[0] = mix(has[0], has[1]) | 1u;
+          if (p[1] <= q[1] && p[3] >= q[3]) { if (p[0] <= q[0]) q[0] = p[2]; else if (p[2] >= q[2]) q[2] = p[0]; else ok = false; }
+          else if (p[0] <= q[0] && p[2] >= q[2]) { if (p[1] <= q[1]) q[1] = p[3]; else if (p[3] >= q[3]) q[3] = p[1]; else ok = false; }
+          else ok = false;
+          if (q[0] >= q[2] || q[1] >= q[3]) ok = ok && (n = 1);
+        }
+      }
+      key |= 1u;
+      if (ok) {
+        if (had == key) {
+          nareas = 0;
+          for (int k = 0; k < n; ++k)
+            if (has[k] != had_area[k]) areas[nareas++] = {{box[k][0], box[k][1]}, {static_cast<u32>(box[k][2] - box[k][0]), static_cast<u32>(box[k][3] - box[k][1])}};
+        }
+        b.holds = key; b.area[0] = has[0]; b.area[1] = has[1];
+      }
+    }
+  }
+  int merged_view[2] = {-1, -1};   // per screen
+  for (int area = 0; area < nareas; ++area) {   // to the pass's end
+  rb.renderArea = areas[area];
+#else
   VkRenderPassBeginInfo rb{}; rb.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO; rb.renderPass = d.rp; rb.framebuffer = d.bufs[buf].fb;
   rb.renderArea = {{0, 0}, {d.w, d.h}}; rb.clearValueCount = 1; rb.pClearValues = &black;
+#endif
   a.vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE);
   const VkViewport vp{0, 0, static_cast<float>(d.w), static_cast<float>(d.h), 0, 1};
+#if DSPERATE_PI4
+  const VkRect2D sc = d.parts || nareas > 1 || areas[area].extent.width != d.w || areas[area].extent.height != d.h ? rb.renderArea : VkRect2D{{0, 0}, {d.w, d.h}};
+#else
   const VkRect2D sc{{0, 0}, {d.w, d.h}};
+#endif
   a.vkCmdSetViewport(cb, 0, 1, &vp);
   a.vkCmdSetScissor(cb, 0, 1, &sc);
   int bound_set = -1;
@@ -1002,7 +1488,9 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
   pc.b[0] = static_cast<u32>(rot);
   // The views in draw order; a fading inset blends over what is under it.
   VkPipeline bound = VK_NULL_HANDLE;
+#if !DSPERATE_PI4
   int merged_view[2] = {-1, -1};   // per screen
+#endif
   for (int v = 0; v < std::min(nviews, 2); ++v) {
     const SDL_Rect& r = views[v].rect;
     if (!views[v].shown || r.w <= 0 || r.h <= 0) continue;
@@ -1015,18 +1503,97 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
     const bool fade = views[v].blends && inset_alpha < 255;
     VkPipeline mp = VK_NULL_HANDLE;
     const int scr = views[v].screen & 1;
+#if DSPERATE_PI4
+    if (const Impl::Direct& dr = d.direct[scr]; dr.on) {
+      Push pf = pc;
+      std::memcpy(&pf.b[1], dr.b, sizeof dr.b); std::memcpy(pf.s, dr.s, sizeof dr.s);
+      bind_set(scr);
+      if (merging[scr]) merged_view[scr] = v;
+      for (int k = 0; k < 2; ++k) {
+        if (dr.blocks[k].empty()) continue;
+        a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, dr.pipe[k]); bound = dr.pipe[k];
+        a.vkCmdPushConstants(cb, d.layout, stages, 0, sizeof pf, &pf);
+        for (const SDL_Rect& q : dr.blocks[k]) {
+          // The block's place in the logical frame, turned as the vertex stage turns the quad, inside the output.
+          const int x0 = r.x + q.x * r.w / 32, y0 = r.y + q.y * r.h / 24, x1 = r.x + (q.x + q.w) * r.w / 32, y1 = r.y + (q.y + q.h) * r.h / 24;
+          int o[4] = {x0, y0, x1, y1};
+          if (rot == 90)       { o[0] = lh - y1; o[1] = x0;      o[2] = lh - y0; o[3] = x1; }
+          else if (rot == 180) { o[0] = lw - x1; o[1] = lh - y1; o[2] = lw - x0; o[3] = lh - y0; }
+          else if (rot == 270) { o[0] = y0;      o[1] = lw - x1; o[2] = y1;      o[3] = lw - x0; }
+          o[0] = std::max(o[0], 0); o[1] = std::max(o[1], 0); o[2] = std::min(o[2], static_cast<int>(d.w)); o[3] = std::min(o[3], static_cast<int>(d.h));
+          if (o[2] <= o[0] || o[3] <= o[1]) continue;
+          const VkRect2D bs{{o[0], o[1]}, {static_cast<u32>(o[2] - o[0]), static_cast<u32>(o[3] - o[1])}};
+          a.vkCmdSetScissor(cb, 0, 1, &bs);
+          a.vkCmdDraw(cb, 4, 1, 0, 0);
+        }
+      }
+      a.vkCmdSetScissor(cb, 0, 1, &sc);
+      continue;
+    }
+    const bool smooth = smooth2[scr] && premerged[scr];
+    if ((merging[scr] || smooth) && vfilter[v] == kNearest) mp = d.merge_pipeline(fade);
+    if (mp && merging[scr]) { pc.b[1] = merge_words(scr); merged_view[scr] = v; }
+    const Impl::Pattern* const pt = smooth && level2d >= 3 ? pattern[scr] : nullptr;
+    if (VkPipeline pf = pt && pt->w == r.w && pt->h == r.h ? d.screen_filter(level2d, fade, smooth2[scr] > 2, srgb) : VK_NULL_HANDLE) {
+      bind_set(scr);
+      Push q = pc;
+      const float cols = static_cast<float>(pt->cols), lv = static_cast<float>(pt->levels), step = (lv - 1.0f) / (cols * lv), px = 1.0f / cols, row = 1.0f / static_cast<float>(pt->rows);
+      std::memcpy(&q.b[1], &step, sizeof step); std::memcpy(&q.b[2], &px, sizeof px); std::memcpy(&q.b[3], &row, sizeof row);
+      if (level2d == 3) {   // most of what the LCD's lines take (present_v3d.frag make_pattern), in linear light
+        const float s = static_cast<float>(r.w) / 256.0f, k = 0.34f * std::clamp((s - 1.4f) / 1.6f, 0.0f, 1.0f), wide = std::max(1.0f / s, 0.2f);
+        q.s[2] = std::pow(1.0f + (1.0f / (1.0f - k * (2.0f * wide - wide * wide)) - 1.0f) * 0.8f, 2.2f);
+      }
+      q.s[3] = 0.5f / (cols * lv);
+      if (pf != bound) { a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pf); bound = pf; }
+      if (fade) { const float k = static_cast<float>(inset_alpha) / 255.0f, bc[4] = {k, k, k, k}; a.vkCmdSetBlendConstants(cb, bc); }
+      a.vkCmdPushConstants(cb, d.layout, stages, 0, sizeof q, &q);
+      a.vkCmdDraw(cb, 4, 1, 0, 0);
+      continue;
+    }
+    const u32 ps2 = smooth ? smooth2[scr] : merging[scr] ? merge->s[scr].scale2 : 0u;   // the picture's, or the layer's, scale
+#else
     if (merging[scr] && vfilter[v] == kNearest) mp = d.merge_pipeline(fade);
     if (mp) { pc.b[1] = merge_words(scr); merged_view[scr] = v; }
+#endif
     bind_set(scr);
     u32 feat = (pc.b[3] & 0x100u) ? 2u : 0u;
     if (mp) {
+#if DSPERATE_PI4
+      const u32 s2 = ps2;
+#else
       const u32 s2 = merge->s[scr].scale2;
+#endif
       // Merged already at the layer's scale, if this view is no smaller than the layer: its texels alone.
       if (cover[v]) feat = merge_feat(scr, r) | 0x8000u | (mfilt[v] << 13);   // the seams in the merge (no grid under a filter)
       else if (premerged[scr] && mfilt[v] != kNearest) feat = 0x800u | (s2 << 16) | (mfilt[v] << 13);   // no grid under a filter
       else if (premerged[scr] && !(s2 & 1) && 128 * static_cast<int>(s2) <= r.w && 96 * static_cast<int>(s2) <= r.h) feat |= 0x800u | (s2 << 16);
       else feat |= merge_feat(scr, r);
     }
+#if DSPERATE_PI4
+    // Blended seams, not fading: over the screen as it is, or over the picture merged above.
+    const bool seam2d = !mp && vfilter[v] == kSeamBlend && r.h >= 192, seam3d = mp && premerged[scr] && mfilt[v] == kSeamBlend && !cover[v];
+    if (VkPipeline p3 = !fade && (seam2d || seam3d) ? d.v3d_pipeline(seam3d ? 1 : 0) : VK_NULL_HANDLE) {
+      const float sw = seam3d ? 128.0f * static_cast<float>(ps2) : 256.0f, sh = seam3d ? 96.0f * static_cast<float>(ps2) : 192.0f;
+      pc.s[0] = sw / static_cast<float>(r.w); pc.s[1] = sh / static_cast<float>(r.h); pc.s[2] = 1.0f / sw; pc.s[3] = 1.0f / sh;
+      const float fv[3] = {static_cast<float>(2 * slot + (views[v].screen & 1)), static_cast<float>(r.w) / sw, static_cast<float>(r.h) / sh};
+      std::memcpy(&pc.b[1], fv, sizeof fv);
+      if (p3 != bound) { a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p3); bound = p3; }
+      a.vkCmdPushConstants(cb, d.layout, stages, 0, sizeof pc, &pc);
+      a.vkCmdDraw(cb, 4, 1, 0, 0);
+      continue;
+    }
+    // By the nearest texel: the screen, or its merge here with a layer no finer than the view.
+    const bool near = !fade && vfilter[v] == kNearest && !cover[v];
+    const bool near3d = mp && mfilt[v] == kNearest && !premerged[scr] && (feat & (2u | 8u | 16u | 32u | 64u | 128u | 0x1000u)) == 0u;
+    if (VkPipeline p3 = near && (mp ? near3d : feat == 0u) ? d.v3d_pipeline(mp ? 4 : 3) : VK_NULL_HANDLE) {
+      Push pn = pc;
+      if (mp) { pn.b[1] = (static_cast<u32>(slot) * kSlotPlanes + kMergePlane + static_cast<u32>(scr)) * kFrameWords; pn.s[2] = static_cast<float>(merge->s[scr].scale2) * 0.5f; }
+      if (p3 != bound) { a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p3); bound = p3; }
+      a.vkCmdPushConstants(cb, d.layout, stages, 0, sizeof pn, &pn);
+      a.vkCmdDraw(cb, 4, 1, 0, 0);
+      continue;
+    }
+#endif
     if (VkPipeline want = d.feat_pipeline(mp ? 0u : vfilter[v], fade, mp != VK_NULL_HANDLE, feat); want != bound) { a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, want); bound = want; }
     if (fade) { const float k = static_cast<float>(inset_alpha) / 255.0f, bc[4] = {k, k, k, k}; a.vkCmdSetBlendConstants(cb, bc); }
     a.vkCmdPushConstants(cb, d.layout, stages, 0, sizeof pc, &pc);
@@ -1045,13 +1612,28 @@ bool GpuPresent::present(ScanoutOut& out, const u32* const fb[2], const View* vi
     }
   }
   a.vkCmdEndRenderPass(cb);
+#if DSPERATE_PI4
+  }
+#endif
   if (d.tl_pool) a.vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, d.tl_pool, 2u * static_cast<u32>(slot) + 1u);
+#if DSPERATE_PI4
+  if (a.vkEndCommandBuffer(cb) != VK_SUCCESS) { d.bufs[buf].holds = 0; out.end_frame(); return false; }
+#else
   if (a.vkEndCommandBuffer(cb) != VK_SUCCESS) { out.end_frame(); return false; }
+#endif
   VkSubmitInfo sub{}; sub.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO; sub.commandBufferCount = 1; sub.pCommandBuffers = &cb;
   a.vkResetFences(d.vk->dev, 1, &d.fence[slot]);
   {
     std::lock_guard<std::mutex> lk(d.dev->queue_mutex());   // the 3D raster submits here too, from its own thread
+#if DSPERATE_PI4
+    if (a.vkQueueSubmit(d.vk->queue, 1, &sub, d.fence[slot]) != VK_SUCCESS) {
+      for (int k = 0; k < 2; ++k) d.corners_of[slot][k] = d.picture_of[slot][k] = 0;
+      d.bufs[buf].holds = 0;
+      out.end_frame(); return false;
+    }
+#else
     if (a.vkQueueSubmit(d.vk->queue, 1, &sub, d.fence[slot]) != VK_SUCCESS) { out.end_frame(); return false; }
+#endif
   }
   d.fence_live[slot] = true;
   {

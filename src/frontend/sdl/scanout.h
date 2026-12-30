@@ -23,6 +23,21 @@ public:
   virtual bool reopen(SDL_Window* win, int w, int h) = 0;
   virtual void close() = 0;
 
+#if DSPERATE_PI4
+  // True where reopen() may be given a size other than the panel's, which the display controller then scales to the
+  // panel as it scans out (DrmOut): what is drawn is smaller, and nobody draws the enlargement.
+  virtual bool scales() const { return false; }
+  virtual bool scales_down() const { return false; }   // and from a size larger than the panel
+
+  // True where a buffer may be shown in parts, each a rectangle of it scaled to its own place on the panel, black
+  // around them: every screen drawn at the size that suits it, whatever its size on the panel. set_parts() after
+  // begin_frame(), of that buffer; without it (or n 0) the whole buffer covers the panel.
+  static constexpr int PARTS = 2;
+  struct Part { int sx, sy, sw, sh, dx, dy, dw, dh; };   // of the buffer; on the panel. Later ones on top
+  virtual bool takes_parts() const { return false; }
+  virtual void set_parts(const Part* p, int n) { (void)p; (void)n; }
+
+#endif
   virtual int width() const = 0;
   virtual int height() const = 0;
   virtual int stride() const { return width(); }   // pixels; > width if padded (fbdev)

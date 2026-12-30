@@ -3,6 +3,9 @@
 #include <cerrno>
 #include <cstring>
 #include "config.h"
+#if DSPERATE_PI4
+#include "config_pi4.h"
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -135,6 +138,35 @@ bool Config::flag(const std::string& key, bool def) const {
   return def;
 }
 
+#if DSPERATE_PI4
+bool Config::erase(const std::string& file, const std::string& key) {
+  std::string path = file;
+  if (char* real = ::realpath(file.c_str(), nullptr)) { path = real; std::free(real); }
+  std::string sec, name, text, err, line, in;
+  split_key(key, sec, name);
+  errno = 0;
+  std::ifstream f(path);
+  if (!f) { if (errno == ENOENT) return true; std::fprintf(stderr, "config: cannot read %s: %s; not rewriting it\n", path.c_str(), std::strerror(errno)); return false; }
+  bool found = false, holds = false;   // the key was there; anything but it and section names is
+  while (std::getline(f, line)) {
+    const std::string t = trim(line);
+    if (t.size() >= 2 && t.front() == '[' && t.back() == ']') in = trim(t.substr(1, t.size() - 2));
+    else if (!t.empty() && t[0] != '#' && t[0] != ';' && in == sec) {
+      const size_t eq = t.find('=');
+      if (eq != std::string::npos && trim(t.substr(0, eq)) == name) { found = true; continue; }
+      holds = true;
+    } else if (!t.empty()) holds = true;
+    text += line; text += '\n';
+  }
+  if (f.bad()) { std::fprintf(stderr, "config: cannot read all of %s; not rewriting it\n", path.c_str()); return false; }
+  f.close();
+  if (!found) return true;
+  if (!holds) return std::remove(file.c_str()) == 0 || errno == ENOENT;
+  if (!write_file_atomic(path, text.data(), text.size(), err)) { std::fprintf(stderr, "config: %s\n", err.c_str()); return false; }
+  return true;
+}
+
+#endif
 bool Config::store(const std::string& file, const std::string& key, const std::string& value) {
   // Through a link to the file it names: the replacement must not take the link's place.
   std::string path = file;
@@ -188,8 +220,14 @@ bool Config::store(const std::string& file, const std::string& key, const std::s
 
 void Config::write_default(const std::string& path, bool force) {
   if (!force && std::ifstream(path)) return;
+#if DSPERATE_PI4
+  std::ofstream file(path);
+  if (!file) return;
+  std::ostringstream f;
+#else
   std::ofstream f(path);
   if (!f) return;
+#endif
   f <<
 R"(# DSperate settings. Command-line flags override this file. Two files next
 # to it override it for one game: games/<rom name>.ini (the ROM's filename
@@ -790,6 +828,11 @@ R"(# DSperate settings. Command-line flags override this file. Two files next
                                 # screenshots directory named like any other, and shows the game rather
                                 # than the notice over it
 )";
+#if DSPERATE_PI4
+  std::string text = f.str();
+  pi4::default_settings(text);
+  file << text;
+#endif
 }
 
 } // namespace ds::sdl

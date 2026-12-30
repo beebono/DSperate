@@ -3,6 +3,9 @@
 #pragma once
 #include "core/types.h"
 #include "frontend/video/layout.h"
+#if DSPERATE_PI4
+#include "frontend/sdl/scanout.h"
+#endif
 
 #include <cstring>
 #include <memory>
@@ -15,8 +18,10 @@ namespace ds::gpu { class Raster3D; struct LayerJobs; }
 
 namespace ds::sdl {
 
+#if !DSPERATE_PI4
 class ScanoutOut;
 
+#endif
 // The 3D merge (core/gpu/split3d.h): a screen's frame was composed without
 // a 3D layer, and the presenter puts it in from the GPU raster's own image,
 // at the raster's scale and with no readback: this frame's 3D on engine A's
@@ -63,7 +68,16 @@ public:
     u32 grid = 256;              // LCD grid brightness on a seam, 0..256 (256 = off)
     bool linear = false;         // video.linear
     u8 seam_blend = 0;           // video.seam: 1 blend, 2 blend in linear light
+#if DSPERATE_PI4
+    u8 filter_2d = 0;            // video.filter_2d: 1 light, 2 strong, 3-6 a screen's pattern (a presenter that has it: filter_2d())
+#endif
     Merge3D merge;               // the 3D merge (a nearest view)
+#if DSPERATE_PI4
+    // The rects (in lw x lh, a corner of the output) are shown each at its own place on the panel by the sink
+    // (ScanoutOut::set_parts); 0: the output is the panel's picture.
+    ScanoutOut::Part part[ScanoutOut::PARTS];
+    int parts = 0;
+#endif
     // Colour correction to apply to the frames as they are uploaded
     // (kern::colour_correct on the present thread); null: the frames
     // are shown as they are, corrected by the core or not at all.
@@ -74,6 +88,9 @@ public:
   // Which API presents: the menu greys out what a presenter cannot do.
   enum class Kind : u8 { Vulkan };
   virtual Kind kind() const = 0;
+#if DSPERATE_PI4
+  virtual bool filter_2d() const { return false; }   // whether Params::filter_2d does anything
+#endif
 
   // The output is `w`x`h` presented pixels now. Same: nothing to do.
   // Lost: the presenter cannot continue and Display falls back to software.

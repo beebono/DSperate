@@ -577,6 +577,10 @@ Display* Input::finger_target(const SDL_TouchFingerEvent& f, Display& display, D
   return f.windowID == second->window_id() ? second : &display;
 }
 
+#if DSPERATE_PI4
+void Input::mouse_at(int wx, int wy, Display& display) { display.from_window(wx, wy); touch_at(wx, wy, display); }
+
+#endif
 void Input::touch_at(int wx, int wy, Display& display) {
   int screen = 0, sx = 0, sy = 0;
   if (!display.map_point(wx, wy, screen, sx, sy) || screen != 1) return;   // bottom screen only
@@ -1200,10 +1204,18 @@ void Input::handle(const SDL_Event& e0, Display& display, Display* second) {
   // Mouse copies of touches (SDL_TOUCH_MOUSEID) are skipped: the finger
   // events carry the touch, and the copy goes to whichever window has focus.
   case SDL_MOUSEBUTTONDOWN:
+#if DSPERATE_PI4
+    if (e.button.which != SDL_TOUCH_MOUSEID && e.button.button == SDL_BUTTON_LEFT) mouse_at(e.button.x, e.button.y, owner(e.button.windowID));
+#else
     if (e.button.which != SDL_TOUCH_MOUSEID && e.button.button == SDL_BUTTON_LEFT) touch_at(e.button.x, e.button.y, owner(e.button.windowID));
+#endif
     break;
   case SDL_MOUSEMOTION:
+#if DSPERATE_PI4
+    if (e.motion.which != SDL_TOUCH_MOUSEID && (e.motion.state & SDL_BUTTON_LMASK)) mouse_at(e.motion.x, e.motion.y, owner(e.motion.windowID));
+#else
     if (e.motion.which != SDL_TOUCH_MOUSEID && (e.motion.state & SDL_BUTTON_LMASK)) touch_at(e.motion.x, e.motion.y, owner(e.motion.windowID));
+#endif
     break;
   case SDL_MOUSEBUTTONUP:
     if (e.button.which != SDL_TOUCH_MOUSEID && e.button.button == SDL_BUTTON_LEFT) touching_ = false;

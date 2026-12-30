@@ -34,6 +34,9 @@ enum class Dep : u8 {
   Windowed,           // the tier does not own the panel outright
   OneWindow,          // not dual-window: two panels show one screen each, so there is no layout
   Pip,                // the layout is pip
+#if DSPERATE_PI4
+  Corner,             // pip or side: the small screen sits in a corner
+#endif
   PipTouchHold,       // Pip, and the inset is not fully opaque (it is a fade timer)
   Dominant,           // the layout is dominant_v or dominant_h
   DominantThreshold,  // Dominant, and dominant_ratio is auto
@@ -51,6 +54,10 @@ enum class Dep : u8 {
   DsiFirmware,        // DSi BIOS or firmware dumps are configured: the row is about the DSi
   HostBacklight,      // DSperate runs the panels' backlights (emu.host_backlight)
   Gpu3dScale,         // GPU 3D is on, on the Vulkan raster, and the windows can merge its image (the Vulkan present, no chunky cells)
+#if DSPERATE_PI4
+  Filter2d,           // the present that has the 2D filter (FramePresenter::filter_2d)
+  Gpu3dTextures,      // as Gpu3dScale, on a raster above 1x that takes textures larger than the game's (Raster3D::large_textures)
+#endif
 };
 
 struct Setting {
@@ -93,6 +100,14 @@ struct SettingsHost {
   virtual bool save_per_game() const = 0;
   virtual void set_save_per_game(bool on) = 0;
   virtual bool has_game() const = 0;   // false: no per-game file to save to
+#if DSPERATE_PI4
+  // Whose a row's value is: every game's, or this game's own (which wins over the other). None: neither can be
+  // chosen (no game, or a setting of the console's). A change is kept where the value is; set_scope moves it:
+  // to Game as it stands, to All by dropping the game's own, and the value for all games is then the one in use.
+  enum class Scope : u8 { None, All, Game };
+  virtual Scope scope(const char* key) const { (void)key; return Scope::None; }
+  virtual void set_scope(const char* key, Scope to) { (void)key; (void)to; }
+#endif
   // This game's own settings (games/<code>.ini and games/<rom>.ini): whether any are saved, and deleting them.
   // A per-game value always wins over the global one; this is the way back to the global settings. What
   // can change live does so at once (the rest at the next launch); false: a file could not be removed.

@@ -167,6 +167,9 @@ set_property(SOURCE cheat/analog_db.cpp APPEND PROPERTY OBJECT_DEPENDS
 # libvulkan is loaded with dlopen, so a build with this on still starts on a
 # device with no driver -- Device::create returns null and the frontend
 # presents on the CPU. 3D is always drawn on the CPU.
+if(DSPERATE_PI4)
+  target_sources(dsperate_core PRIVATE gpu/tex_upscale.cpp)
+endif()
 option(DSPERATE_VULKAN "Build the Vulkan dma-buf import presenter and the GPU 3D raster" ON)
 # Always compiled: without the headers they are stubs that decline, so the
 # renderer and the presenters build the same everywhere.

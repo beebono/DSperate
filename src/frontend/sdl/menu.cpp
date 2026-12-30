@@ -1291,6 +1291,15 @@ Menu::Result Menu::handle_settings(u32 presses) {
     else if (cur->type == Setting::Type::Text && host_->enabled(*cur)) open_text_edit();
     else step_setting(+1);
   }
+#if DSPERATE_PI4
+  // The top face button (by position with a pad, as on the Controls page): whose the row's value is.
+  if (host_->has_pad() ? (faces_ >> 3) & 1 : hit(B::BTN_X))
+    if (const Setting* cur = setting_row(set_row_[table_slot()]))
+      if (const auto now = host_->scope(cur->key); now != SettingsHost::Scope::None) {
+        host_->set_scope(cur->key, now == SettingsHost::Scope::Game ? SettingsHost::Scope::All : SettingsHost::Scope::Game);
+        dirty_ = true;
+      }
+#endif
   if (hit(B::BTN_B))     pop();
   return Result::None;
 }
@@ -1302,8 +1311,13 @@ void Menu::draw_options(const Canvas& d) const {
   const bool has_save = host_ && host_->has_game();
   const bool per_game = host_ && host_->save_per_game();
   const char* const kCard[] = {"", N_("EJECT SD CARD 2"), N_("SD CARD 2 CAN BE REMOVED"), N_("SD CARD 2 IS IN USE"), N_("SD CARD 2 DID NOT EJECT")};
+#if DSPERATE_PI4
+  const std::string save_this = trf("NEW CHANGES FOR < {1} >", {tr("THIS GAME")});
+  const std::string save_global = trf("NEW CHANGES FOR < {1} >", {tr("ALL GAMES")});
+#else
   const std::string save_this = trf("SAVE TO < {1} >", {tr("THIS GAME")});
   const std::string save_global = trf("SAVE TO < {1} >", {tr("GLOBAL")});
+#endif
   const std::string& save_row = per_game ? save_this : save_global;
   // The clear row's wordings, and the one it shows now.
   static constexpr const char* kClear[] = {N_("CLEAR THIS GAME'S SETTINGS"), N_("PRESS A AGAIN TO CLEAR"), N_("THIS GAME'S SETTINGS CLEARED"),
@@ -1359,7 +1373,12 @@ void Menu::draw_settings(const Canvas& d) const {
   const int sel = set_row_[table_slot()];
 
   // Note under the list: two lines for the note, a third for what it takes to apply.
+#if DSPERATE_PI4
+  // With a game, a fourth line says whose the value is.
+  const int note_lines = 2, note_rows = note_lines + 1 + (host_->has_game() ? 1 : 0);
+#else
   const int note_lines = 2, note_rows = note_lines + 1;
+#endif
   const int visible = std::max(1, f.visible - note_rows);
   int top = set_top_[table_slot()];
   if (sel < top) top = sel;
@@ -1378,7 +1397,16 @@ void Menu::draw_settings(const Canvas& d) const {
     const Setting& s = *row;
     const bool on = host_->enabled(s);
     const u32 ink = on ? kInk : kPanelEdgeDim;
+#if DSPERATE_PI4
+    // A value of this game's own is marked beside its label; the line at the foot says what the mark is.
+    const std::string own = host_->scope(s.key) == SettingsHost::Scope::Game ? " *" : "";
+    const int own_w = own.empty() ? 0 : text_width(m.list_s, own.c_str());
+    const std::string label = fit(tr(s.label), m.list_s, f.avail - value_w - own_w);
+    draw_text(d, f.text_x, ry, m.list_s, ink, label.c_str());
+    if (own_w) draw_text(d, f.text_x + text_width(m.list_s, label.c_str()), ry, m.list_s, kEdgeText, own.c_str());
+#else
     draw_text(d, f.text_x, ry, m.list_s, ink, fit(tr(s.label), m.list_s, f.avail - value_w).c_str());
+#endif
     const std::string v = on ? display_value(s, host_->get(s.key)) : "--";
     // A text field is opened, not stepped, so it gets no arrows.
     const bool steps = s.type != Setting::Type::Text;
@@ -1417,6 +1445,18 @@ void Menu::draw_settings(const Canvas& d) const {
       draw_text(d, f.text_x, note_y + 2 * m.list_s + static_cast<int>(i) * m.list_row_h, m.list_s, note_ink, lines[i].c_str());
   }
   if (when) draw_text(d, f.text_x, note_y + 2 * m.list_s + note_lines * m.list_row_h, m.list_s, kEdgeText, fit(when, m.list_s, f.avail).c_str());
+#if DSPERATE_PI4
+  if (host_->has_game() && cur) {
+    const char* const x = host_->has_pad() ? "\x04" : "X";
+    const auto sc = host_->scope(cur->key);
+    const std::string whose = sc == SettingsHost::Scope::None ? std::string(tr("NOT KEPT BY GAME"))
+                            // TRANSLATORS: {1} is a button.
+                            : sc == SettingsHost::Scope::Game ? trf("* ONLY THIS GAME   {1} AS ALL GAMES", {x})
+                            : host_->save_per_game() ? std::string(tr("ALL GAMES, A CHANGE: ONLY THIS GAME"))
+                            : trf("ALL GAMES   {1} ONLY THIS GAME", {x});
+    draw_text(d, f.text_x, note_y + 2 * m.list_s + (note_lines + 1) * m.list_row_h, m.list_s, sc == SettingsHost::Scope::Game ? kEdgeText : kInk, fit(whose, m.list_s, f.avail).c_str());
+  }
+#endif
 }
 
 // Controls page: two columns of bindings (keyboard, pad); shoulders switch.
@@ -1513,8 +1553,14 @@ void Menu::draw_controls(const Canvas& d) const {
   const int n = bindings + 1;
   // Drawing is const, so this clamp is local; handle_controls() moves the cursor back.
   const int sel = std::min(bind_row_, std::max(0, n - 1));
+#if DSPERATE_PI4
+  // Three rows at the foot: legend over two lines (doesn't fit one), plus a clash line. With a game, a fourth
+  // says whose the binding is.
+  const int foot_rows = 3 + (host_->has_game() ? 1 : 0);
+#else
   // Three rows at the foot: legend over two lines (doesn't fit one), plus a clash line.
   const int foot_rows = 3;
+#endif
   const int visible = std::max(1, f.visible - foot_rows);
   int top = bind_top_;
   if (sel < top) top = sel;
@@ -1566,6 +1612,14 @@ void Menu::draw_controls(const Canvas& d) const {
   if (!clash.empty())
     draw_text(d, f.text_x, foot_y + 2 * m.list_s + 2 * m.list_row_h, m.list_s, kEdgeText,
               fit(clash[0], m.list_s, f.avail).c_str());
+#if DSPERATE_PI4
+  if (host_->has_game()) {
+    const std::string key = sel == bindings ? std::string("pad.stylus_speed") : host_->binding(bind_pad_, sel).key;
+    const auto sc = host_->scope(key.c_str());
+    const char* whose = sc == SettingsHost::Scope::Game ? tr("ONLY THIS GAME") : host_->save_per_game() ? tr("ALL GAMES, A CHANGE: ONLY THIS GAME") : tr("ALL GAMES");
+    draw_text(d, f.text_x, foot_y + 2 * m.list_s + 3 * m.list_row_h, m.list_s, sc == SettingsHost::Scope::Game ? kEdgeText : kInk, fit(whose, m.list_s, f.avail).c_str());
+  }
+#endif
 }
 
 // ---------------------------------------------------------------------------

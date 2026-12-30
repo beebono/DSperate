@@ -40,4 +40,8 @@ if(DSPERATE_VULKAN AND DSPERATE_VULKAN_INCLUDE)
                DSPERATE_PRESENT_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
   set_property(SOURCE gpu_present.cpp APPEND PROPERTY OBJECT_DEPENDS
                "${CMAKE_CURRENT_SOURCE_DIR}/shaders/present_vert.spv" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/present_frag.spv")
+  if(DSPERATE_PI4)
+    set_property(SOURCE gpu_present.cpp APPEND PROPERTY OBJECT_DEPENDS
+                 "${CMAKE_CURRENT_SOURCE_DIR}/shaders/present_v3d_vert.spv" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/present_v3d_frag.spv")
+  endif()
 endif()

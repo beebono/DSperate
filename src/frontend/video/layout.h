@@ -17,7 +17,13 @@ struct Rect { int x = 0, y = 0, w = 0, h = 0; };   // same layout as SDL_Rect
 // stack/row. DominantV/H: primary fitted to width/height, secondary
 // `dominant` times its size. With `dominant_auto`, the primary instead takes
 // the largest whole scale leaving the secondary >= `dominant_min`.
+#if DSPERATE_PI4
+// Side: the primary as large as the output allows and the other, at most half its size, in the room left beside or
+// under it: at the end `corner` names, nothing covered.
+enum class Mode : u8 { Vertical, Horizontal, Single, Pip, DominantV, DominantH, Side, Count };
+#else
 enum class Mode : u8 { Vertical, Horizontal, Single, Pip, DominantV, DominantH, Count };
+#endif
 enum class Corner : u8 { TopLeft, TopRight, BottomLeft, BottomRight, Count };
 struct Layout {
   Mode   mode = Mode::Vertical;

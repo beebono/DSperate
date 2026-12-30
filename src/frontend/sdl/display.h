@@ -129,6 +129,10 @@ public:
   bool source_chunky() const { return src_gpu_; }
   // video.seam for the Vulkan present: 0 dark (the grid), 1 blend, 2 blend in linear light.
   void set_seam_blend(u8 mode) { seam_blend_ = mode; }
+#if DSPERATE_PI4
+  void set_filter_2d(u8 level) { filter_2d_ = level; }   // video.filter_2d, from the next frame on
+  bool filter_2d_supported() const { return gpu_ && gpu_->filter_2d(); }
+#endif
   // Chunky is left plain on a view shown smaller than the screen (PiP inset, dominant secondary).
   bool chunky_on(int screen) const { return src_chunky_[screen]; }
   void set_grid_strength(double s) { grid_strength_ = s; }
@@ -216,6 +220,12 @@ public:
   // under scanline-tier rotation it's the presented (panel) size. For
   // drawing, ask canvas() instead.
   void output_size(int& w, int& h) const;
+#if DSPERATE_PI4
+  // A window point as map_point() takes it, where the scanout is of another size than the window (scale_canvas).
+  void from_window(int& x, int& y) const;
+  // The 3D layer's scale the views should hold whole, in half units (scale_canvas).
+  void set_layer_scale2(u32 s) { layer_scale2_ = s; }
+#endif
 
   // The whole output buffer for the frontend's own drawing (pause menu,
   // overlays), in panel pixels. Valid between begin_frame() and present();
@@ -223,7 +233,15 @@ public:
   // display-engine tier it's instead the overlay layer's own transparent
   // surface, valid whether or not that tier is scaling.
   struct CanvasView { u32* px; u32 pitch; int w, h; };
+#if DSPERATE_PI4
+  // For the frontend's own pages and labels. DS_UI_UPRIGHT=1: the rotation turns the game alone (one that is held
+  // sideways, on a television), so on the GPU present these are drawn unturned, on a canvas of the panel's own shape,
+  // and note_canvas_draw() puts what was drawn on the overlay. Otherwise panel_canvas() as it is.
+  bool canvas(CanvasView& out);
+  bool panel_canvas(CanvasView& out) const;
+#else
   bool canvas(CanvasView& out) const;
+#endif
   // True on the scanline tiers and on the display-engine tier with its
   // overlay layer; false on SDL_Renderer, which has no buffer of its own.
   bool canvas_capable() const;
@@ -241,7 +259,12 @@ public:
   // repainted by the emulator, so it would otherwise persist as fragments).
   // Rects accumulate into one for the frame; passing nothing is harmless.
   void note_canvas_draw(int x, int y, int w, int h);
+#if DSPERATE_PI4
+  void note_canvas_draw_all() { if (ui_turned_) note_canvas_draw(0, 0, frame_h_, frame_w_); else note_canvas_draw(0, 0, frame_w_, frame_h_); }
+  void note_panel_draw(int x, int y, int w, int h);   // the same, of panel_canvas()
+#else
   void note_canvas_draw_all() { note_canvas_draw(0, 0, frame_w_, frame_h_); }
+#endif
   SDL_Window* window() const { return win_; }
   u32 window_id() const { return win_ ? SDL_GetWindowID(win_) : 0; }
 
@@ -270,6 +293,12 @@ private:
   // The window's size as it is presented. SDL's own, but under an SDL that reports the panel turned (turned_)
   // the window is the logical side and the scanout buffer the panel's.
   void presented_size(int& w, int& h) const;
+#if DSPERATE_PI4
+  // The Vulkan present on a sink that scales as it scans out: the size to draw a w x h panel at, so that the largest
+  // view is the DS's screen a whole number of times the 3D layer's scale. The enlargement from there on costs the GPU
+  // nothing, and it is most of what a frame costs a Raspberry Pi 4 at 1080p.
+  void scale_canvas(int& w, int& h) const;
+#endif
   // Points the frame at the logical staging buffer under rotation, clearing
   // what the last frame left; the presented buffer is kept for present().
   void take_frame(u32* px, u32 stride, int w, int h, int idx, Target out[SCREENS]);
@@ -294,6 +323,9 @@ private:
   bool          fullscreen_ = false;
   bool          linear_ = false;      // as opened: the GPU presenters filter by it
   u8            seam_blend_ = 0;      // set_seam_blend
+#if DSPERATE_PI4
+  u8            filter_2d_ = 0;
+#endif
   bool          src_gpu_ = false;     // a GPU presenter shows chunky cells the core draws into src_side_
   int           open_w_ = 0, open_h_ = 0;   // window size when the scanout sink opened (settle_step)
   Layout        layout_;
@@ -303,9 +335,17 @@ private:
   int               rot_wanted_ = 0;      // set_rotation(); DS_ROTATE otherwise
   int               rot_ = 0;             // in effect on the scanline tiers
   bool              turned_ = false;      // KMS under an SDL that reports the panel turned: rot_ is SDL's turn plus the one asked for
+#if DSPERATE_PI4
+  u32               layer_scale2_ = 2;
+#endif
   int               ptr_rot_ = 0;         // under turned_, the turn asked for: the one between SDL's pointer frame and ours
   int               phys_w_ = 0, phys_h_ = 0;   // the presented buffer's size (scaled_w_/h_ are logical)
   std::vector<u32>  stage_;               // the logical frame under rotation
+#if DSPERATE_PI4
+  bool              ui_turned_ = false;   // canvas() gave the upright canvas below, for the overlay in ui_view_
+  CanvasView        ui_view_{};
+  std::vector<u32>  ui_stage_;            // clear between frames
+#endif
   u32*              phys_px_ = nullptr;   // the presented buffer this frame, under rotation
   u32               phys_pitch_ = 0;
   Sink              panel_ = Sink::Count, want_ = Sink::Count;
@@ -330,7 +370,13 @@ private:
   // One frame for gpu_, taken on this thread (the window's size, the views,
   // the overlay's rect) so it can be presented on another.
   struct GpuFrame { FramePresenter* p = nullptr; FramePresenter::View v[SCREENS]; int n = 0; FramePresenter::Params params; };
+#if DSPERATE_PI4
+  bool fit_gpu();
+#endif
   bool prepare_gpu(GpuFrame& f);        // false: nothing to present (the presenter was lost)
+#if DSPERATE_PI4
+  void split_views(GpuFrame& f) const;  // each screen at its own size, placed by the display controller
+#endif
   void draw_gpu(const u32* const fb[SCREENS], const Merge3D* merge);
   mutable u64       job_ = 0;             // present thread ticket of this window's last frame; 0 once waited for
   void sync() const;                    // wait for it

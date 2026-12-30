@@ -69,6 +69,9 @@ struct Device::Impl {
   u32      qfam = 0;
   bool     has_host_import = false;
   bool     device_local = true;   // the chosen CpuRead type is also DEVICE_LOCAL
+#if DSPERATE_PI4
+  bool     cached_reads = true;   // it is HOST_CACHED (false: V3D, whose one type is not)
+#endif
   std::string pcache_file;        // set_pipeline_cache_file at creation
   size_t   pcache_saved = 0;      // the cache data's size when read or last written
   std::mutex pcache_mutex;        // save_pipeline_cache may run on the submit and video threads
@@ -83,7 +86,11 @@ struct Device::Impl {
   bool find_mem(u32 bits, Access a, u32* out, bool* was_device_local = nullptr) const {
     const VkMemoryPropertyFlags need =
       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+#if DSPERATE_PI4
+      (a == Access::CpuRead && cached_reads ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT
+#else
       (a == Access::CpuRead ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT
+#endif
                             : VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     for (int pass = 0; pass < 2; ++pass) {
       const VkMemoryPropertyFlags want =
@@ -344,7 +351,15 @@ std::unique_ptr<Device> Device::create(std::string* why) {
   if (nqueues > 1) { d.api.vkGetDeviceQueue(d.dev, d.qfam, 1, &d.queue2); self->name_ += " (2 queues)"; }
 
   u32 dummy = 0;
+#if DSPERATE_PI4
+  if (!d.find_mem(~0u, Access::CpuRead, &dummy, &d.device_local)) {
+    d.cached_reads = false;
+    if (!d.find_mem(~0u, Access::CpuRead, &dummy, &d.device_local)) return set("no host-visible memory type");
+    self->name_ += " (uncached reads: records are copied out)";
+  }
+#else
   if (!d.find_mem(~0u, Access::CpuRead, &dummy, &d.device_local)) return set("no HOST_CACHED memory type");
+#endif
   if (!d.device_local) self->name_ += " (host memory, not device-local: a development fallback)";
   if (!self->limits_.int64_atomics) self->name_ += " (no 64-bit atomics: the visibility pass is off)";
 
@@ -439,6 +454,10 @@ Buffer Device::alloc(size_t size, Access access) {
   return out;
 }
 
+#if DSPERATE_PI4
+bool Device::cpu_read_cached() const { return d_->cached_reads; }
+
+#endif
 void Device::free(Buffer& b) {
   if (!b) return;
   Impl& d = *d_;

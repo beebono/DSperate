@@ -217,6 +217,9 @@ private:
     if (down) { buttons_ |= 1u << b; pressed_ |= 1u << b; } else { buttons_ &= ~(1u << b); held_back_ &= ~(1u << b); }
   }
   void touch_at(int wx, int wy, Display& display);
+#if DSPERATE_PI4
+  void mouse_at(int wx, int wy, Display& display);   // the same, of a window point
+#endif
   Panel touch_panel(SDL_TouchID id);   // DS_DUAL_SCREENS route for a device, cached on first sight
   Display* finger_target(const SDL_TouchFingerEvent& f, Display& display, Display* second);
   void warn_collisions() const;   // bindings that shadow one another, at configure time

@@ -39,6 +39,14 @@ DS_INCBIN(ds_vk_lean_crack, "lean_crack_frag.spv");
 DS_INCBIN(ds_vk_lean_mark, "lean_mark_frag.spv");
 DS_INCBIN(ds_vk_lean_blk, "lean_blk_frag.spv");
 DS_INCBIN(ds_vk_lean_mark_tile, "lean_mark_tile_vert.spv");
+#if DSPERATE_PI4
+DS_INCBIN(ds_vk_v3d_vert, "lean_v3d_vert.spv");
+DS_INCBIN(ds_vk_v3d_frag, "lean_v3d_frag.spv");
+DS_INCBIN(ds_vk_v3d_frag_early, "lean_v3d_frag_early.spv");
+DS_INCBIN(ds_vk_v3d_frag_opq, "lean_v3d_frag_opq.spv");
+DS_INCBIN(ds_vk_v3d_frag_trans, "lean_v3d_frag_trans.spv");
+DS_INCBIN(ds_vk_v3d_final, "lean_v3d_final_frag.spv");
+#endif
 
 namespace ds::gpu::vk {
 
@@ -65,6 +73,14 @@ Spirv pick(const char* file, const unsigned char* data, const unsigned char* end
 Spirv shader_tri_fs() { return pick("tri_fs_vert.spv", ds_vk_tri_fs_data, ds_vk_tri_fs_end); }
 Spirv shader_lean_null() { return pick("lean_null_frag.spv", ds_vk_lean_null_data, ds_vk_lean_null_end); }
 
+#if DSPERATE_PI4
+Spirv shader_v3d_vert() { return pick("lean_v3d_vert.spv", ds_vk_v3d_vert_data, ds_vk_v3d_vert_end); }
+Spirv shader_v3d_frag() { return pick("lean_v3d_frag.spv", ds_vk_v3d_frag_data, ds_vk_v3d_frag_end); }
+Spirv shader_v3d_frag_early() { return pick("lean_v3d_frag_early.spv", ds_vk_v3d_frag_early_data, ds_vk_v3d_frag_early_end); }
+Spirv shader_v3d_frag_opq() { return pick("lean_v3d_frag_opq.spv", ds_vk_v3d_frag_opq_data, ds_vk_v3d_frag_opq_end); }
+Spirv shader_v3d_frag_trans() { return pick("lean_v3d_frag_trans.spv", ds_vk_v3d_frag_trans_data, ds_vk_v3d_frag_trans_end); }
+Spirv shader_v3d_final() { return pick("lean_v3d_final_frag.spv", ds_vk_v3d_final_data, ds_vk_v3d_final_end); }
+#endif
 Spirv shader_lean_vert() { return pick("lean_vert.spv", ds_vk_lean_vert_data, ds_vk_lean_vert_end); }
 Spirv shader_lean_frag() { return pick("lean_frag.spv", ds_vk_lean_frag_data, ds_vk_lean_frag_end); }
 Spirv shader_lean_frag_opq() { return pick("lean_frag_opq.spv", ds_vk_lean_frag_opq_data, ds_vk_lean_frag_opq_end); }
