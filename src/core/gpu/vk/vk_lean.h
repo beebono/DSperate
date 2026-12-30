@@ -43,6 +43,9 @@ public:
   GpuPoly* poly_buffer() override;
   GpuVert* vert_buffer() override;
   u32*     texel_buffer(u32* capacity) override;
+#if DSPERATE_PI4
+  bool     large_textures() const override;
+#endif
   GpuPost* post_buffer() override;
   Scissor* scissor_buffer(u32* capacity) override;
   void     scissor_count(u32 n) override;

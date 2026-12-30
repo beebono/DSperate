@@ -15,6 +15,9 @@
 #include "core/types.h"
 #include "scanout.h"
 
+#if DSPERATE_PI4
+#include <atomic>
+#endif
 #include <cstddef>
 
 namespace ds::sdl {
@@ -34,9 +37,22 @@ public:
   // set it; width() and height() are then the panel's. Null: only an exact mode.
   bool open(SDL_Window* win, int w, int h, int display_index, bool* turned = nullptr);
 
+#if DSPERATE_PI4
+  // w x h: the panel's size, or (scales()) any other: buffers of that size on the CRTC's primary plane, scaled to the
+  // panel by the display controller. Where it refuses, back at the panel's size with scales() false.
+  bool reopen(SDL_Window* win, int w, int h) override;
+  bool scales() const override { return scales_; }
+  bool scales_down() const override { return scales_ && down_; }
+#else
   bool reopen(SDL_Window* win, int w, int h) override { const int d = display_; close(); return open(win, w, h, d); }
+#endif
   void close() override;
 
+#if DSPERATE_PI4
+  bool takes_parts() const override { return parts_ok_; }
+  void set_parts(const Part* p, int n) override;
+
+#endif
   int width() const override { return w_; }
   int height() const override { return h_; }
   int bufs() const override { return nbufs_; }
@@ -59,10 +75,23 @@ private:
     u32 handle = 0;               // GEM handle from the PRIME import
     u32 fb = 0;                   // DRM framebuffer id
     bool busy = false;            // on screen, flip pending, or queued
+#if DSPERATE_PI4
+    Part part[PARTS] = {};
+    int parts = 0;                // 0: the whole buffer over the panel
+#endif
   };
   bool flip(int i);               // issue the page flip for bufs_[i]; false = driver error
   bool alloc_buf(Buf& b);
+#if DSPERATE_PI4
+  bool scale_from(int w, int h);  // buffers of w x h on the primary plane, over the whole panel
+#endif
   void drop_buf(Buf& b);
+#if DSPERATE_PI4
+  // Two planes of the CRTC changed as one (an atomic commit), each with a part of the buffer.
+  struct Plane { u32 id = 0, fb = 0, crtc = 0, src[4] = {}, dst[4] = {}; };   // property ids
+  bool find_planes(u32 crtc_bit); // plane_[0] the primary, [1] a free overlay; false: no parts
+  bool commit(int i);             // flip() with parts, and the first flips without after one with
+#endif
   // Reads events on the shared DRM fd and routes each to its owning DrmOut
   // (a dual-window layout has one instance per panel). `block` waits for one.
   static bool pump(int fd, bool block);
@@ -71,9 +100,23 @@ private:
   int fd_ = -1;                   // SDL's DRM fd; not ours to close
   u32 crtc_ = 0, conn_ = 0;
   int display_ = 0;
+#if DSPERATE_PI4
+  int w_ = 0, h_ = 0;             // the buffers'
+  int panel_w_ = 0, panel_h_ = 0;
+  bool scales_ = true;            // DS_KMS_SCALE=0, or a plane that does not scale: false
+  bool down_ = true;              // until the plane refuses a size larger than the panel
+#else
   int w_ = 0, h_ = 0;
+#endif
   Buf bufs_[BUFS];
   int nbufs_ = DEFAULT_BUFS;
+#if DSPERATE_PI4
+  Plane plane_[PARTS];
+  std::atomic<bool> parts_ok_{false};         // DS_KMS_PARTS=0, no atomic driver, no plane to spare or a commit refused: false
+  bool whole_again(int i);
+  bool parts_refused_ = false, parts_said_ = false, parts_flip_ = false;
+  int parts_on_ = 0;              // how the last commit left the planes: 0 the whole buffer on the primary
+#endif
   bool gpu_writes_ = false;
   int cur_ = -1;                  // buffer handed out by begin_frame()
   int on_screen_ = -1;            // buffer the CRTC is scanning out

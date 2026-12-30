@@ -65,6 +65,10 @@ public:
   virtual vk::GpuVert* vert_buffer() = 0;
   virtual u32*         texel_buffer(u32* capacity) = 0;
   virtual vk::GpuPost* post_buffer() = 0;
+#if DSPERATE_PI4
+  // The raster reads a texture kept at twice or four times its size (DS_PF_TEX2X, _TEX4X), and its arena has the room.
+  virtual bool large_textures() const { return false; }
+#endif
   // Polygons of the list drawn inside a rectangle of the screen alone (render3d.cpp gpu_tex_clip: the part where
   // their texture has anything in it): polygon index in the list as submitted, then x0, y0, x1, y1 in DS pixels,
   // the last two exclusive. Staging as the others; scissor_count() before each submit (0: none). A backend

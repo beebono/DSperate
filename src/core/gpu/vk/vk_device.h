@@ -69,6 +69,12 @@ public:
   Buffer alloc(size_t size, Access access);
   void   free(Buffer& b);
 
+#if DSPERATE_PI4
+  // False where CpuRead memory is write-combined (no HOST_CACHED type): copy a buffer out once with one linear
+  // memcpy and read the copy, never the mapping itself.
+  bool cpu_read_cached() const;
+
+#endif
   // Makes GPU writes visible to a CPU read of a CpuRead buffer. Pass the
   // range actually read, not the whole allocation.
   void invalidate(const Buffer& b, size_t offset, size_t size);

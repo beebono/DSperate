@@ -2,6 +2,9 @@
 // DSperate - Nintendo DS emulator. Copyright (C) 2026 DSperate contributors.
 #include "core/gpu/gpu_timeline.h"
 #include "core/gpu/render3d.h"
+#if DSPERATE_PI4
+#include "core/gpu/vk/pi4_layout.h"
+#endif
 #include "core/gpu/vk/vk_dump.h"
 #include "core/gpu/gpu_raster.h"
 #include "core/gpu/alpha_grid.h"
@@ -3009,7 +3012,11 @@ void Renderer3D::render(const Gpu3D& gx) {
     // same decodes of its textures: that picture stands.
     bool same_tex = false;
     if (!gpu_stream_post(&same_tex)) { geom_refused_ = true; geom_drawn_ = false; return; }
+#if DSPERATE_PI4
+    if (same_tex && !tex_stale() && gx.render_identical() && geom_drawn_ && gpu_frame_ && aa_ == aa_rendered_) { prof::add(prof::C_R3D_FRAMES_KEPT, 1); tl::ev("J_kept", gpu_gen_ - gpu_gen_base_, nds_.frame_count); return; }
+#else
     if (same_tex && gx.render_identical() && geom_drawn_ && gpu_frame_ && aa_ == aa_rendered_) { prof::add(prof::C_R3D_FRAMES_KEPT, 1); tl::ev("J_kept", gpu_gen_ - gpu_gen_base_, nds_.frame_count); return; }
+#endif
     rendered_once_ = true; aa_rendered_ = aa_;
     {
       GpuJob* j = gpu_job_.get();
@@ -3036,7 +3043,11 @@ void Renderer3D::render(const Gpu3D& gx) {
       texcache_.lookup(*vm_, fmt, (p.texparam & 0xFFFF) << 3, 8u << ((p.texparam >> 20) & 7), 8u << ((p.texparam >> 23) & 7),
                        p.texpal, (p.texparam & (1 << 29)) ? 0 : 31);
     }
+#if DSPERATE_PI4
+    if (texcache_.decodes_this_frame() == 0 && !(gpu_frame_ && tex_stale())) { prof::add(prof::C_R3D_FRAMES_KEPT, 1); return; }
+#else
     if (texcache_.decodes_this_frame() == 0) { prof::add(prof::C_R3D_FRAMES_KEPT, 1); return; }
+#endif
   }
   rendered_once_ = true;
   aa_rendered_ = aa_;
@@ -3361,6 +3372,90 @@ GpuTrace g_gpu_trace;
 inline double now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }
 
+#if DSPERATE_PI4
+// Above 1x, a narrow polygon that is part of a surface is no line: it shares a side with a polygon that is not
+// narrow, or with a narrow one that does. As a line on whole DS pixels it left its own place undrawn, and what is
+// behind the surface showed there: dots of the hair behind the head around the mouth and eyes of Style Savvy's
+// characters, whose faces are full of slivers. Sides are told by their ends' 28.4 positions. One no wider than an
+// eighth of a pixel (a thread) may be a line drawn along a surface's edge (The Dark Spire's walls): it is part of the
+// surface only with two sides of it there, or one in the same colours at both ends. The jaws of Style Savvy's
+// characters come and go as threads while they move.
+struct NarrowSurface {
+  std::vector<u64> tab;        // open addressing: the sides of the polygons drawn as they are; 0 is free
+  std::vector<u32> cols;       // per side in tab: its ends' colours, of the last polygon with it
+  std::vector<u8> state;       // per polygon: 1 narrow and undecided, 2 part of a surface, 3 a thread, undecided
+  static u64 side(const Vertex& a, const Vertex& b) {
+    const u32 p = (static_cast<u32>(a.fx) & 0xFFFFu) << 16 | (static_cast<u32>(a.fy) & 0xFFFFu), q = (static_cast<u32>(b.fx) & 0xFFFFu) << 16 | (static_cast<u32>(b.fy) & 0xFFFFu);
+    return p == q ? 0 : p < q ? static_cast<u64>(p) << 32 | q : static_cast<u64>(q) << 32 | p;
+  }
+  // The colours at a side's ends, each with its end, whichever way round.
+  static u32 colours(const Vertex& a, const Vertex& b) {
+    const auto one = [](const Vertex& v) { u32 h = (static_cast<u32>(v.fx) & 0xFFFFu) << 16 | (static_cast<u32>(v.fy) & 0xFFFFu); for (u32 c = 0; c < 3; ++c) h = (h ^ static_cast<u32>(v.fcol[c])) * 0x01000193u; return h; };
+    return one(a) + one(b);
+  }
+  static bool longer_than_a_pixel(const Vertex& a, const Vertex& b) { const s64 ex = a.fx - b.fx, ey = a.fy - b.fy; return ex * ex + ey * ey > 256; }
+  size_t slot(u64 k) const { size_t i = static_cast<size_t>((k * 0x9E3779B97F4A7C15ull) >> 40) & (tab.size() - 1); while (tab[i] && tab[i] != k) i = (i + 1) & (tab.size() - 1); return i; }
+  // Width over the line through the two vertices farthest apart, squared, times that length squared (gpu_line_quad's).
+  static bool narrow(const Gpu3D& gx, const Polygon& p, bool* thread) {
+    s64 far = -1, wide = 0; u32 ia = 0, ib = 0;
+    for (u32 j = 0; j < p.nverts; ++j) for (u32 k = j + 1; k < p.nverts; ++k) {
+      const Vertex &a = gx.vertex(p.vtx[j]), &b = gx.vertex(p.vtx[k]);
+      const s64 ex = a.fx - b.fx, ey = a.fy - b.fy, d = ex * ex + ey * ey;
+      if (d > far) { far = d; ia = j; ib = k; }
+    }
+    const Vertex &a = gx.vertex(p.vtx[ia]), &b = gx.vertex(p.vtx[ib]);
+    for (u32 j = 0; j < p.nverts; ++j) {
+      const Vertex& c = gx.vertex(p.vtx[j]);
+      const s64 cross = static_cast<s64>(b.fx - a.fx) * (c.fy - a.fy) - static_cast<s64>(b.fy - a.fy) * (c.fx - a.fx);
+      wide = std::max(wide, cross * cross);
+    }
+    *thread = wide <= 4 * far;
+    return wide < 256 * far;
+  }
+  void build(const Gpu3D& gx, const Polygon* const* polys, u32 npoly) {
+    state.assign(npoly, 0);
+    size_t sides = 0;
+    for (u32 i = 0; i < npoly; ++i) sides += polys[i]->nverts;
+    size_t cap = 64;
+    while (cap < sides * 2 + 2) cap *= 2;
+    tab.assign(cap, 0); cols.assign(cap, 0);
+    std::vector<u32>& left = left_; left.clear();
+    const auto add = [&](const Polygon& p) {
+      for (u32 j = 0; j < p.nverts; ++j) {
+        const Vertex &a = gx.vertex(p.vtx[j]), &b = gx.vertex(p.vtx[j + 1 == p.nverts ? 0 : j + 1]);
+        if (const u64 k = side(a, b)) { const size_t at = slot(k); tab[at] = k; cols[at] = colours(a, b); }
+      }
+    };
+    for (u32 i = 0; i < npoly; ++i) {
+      const Polygon& p = *polys[i];
+      if (p.degenerate || p.shadow_mask || p.shadow || ((p.attr >> 16) & 0x1F) == 0) continue;
+      bool thread = false;
+      if (((p.texparam >> 26) & 7) == 0 && narrow(gx, p, &thread)) { state[i] = thread ? 3 : 1; left.push_back(i); }
+      else add(p);
+    }
+    for (bool more = true; more;) {   // surfaces made of several narrow ones side by side
+      more = false;
+      for (u32 i : left) {
+        if (state[i] == 2) continue;
+        const Polygon& p = *polys[i];
+        const bool thread = state[i] == 3;
+        u32 shared = 0;
+        for (u32 j = 0; j < p.nverts && shared < 2; ++j) {
+          const Vertex &a = gx.vertex(p.vtx[j]), &b = gx.vertex(p.vtx[j + 1 == p.nverts ? 0 : j + 1]);
+          const u64 k = side(a, b);
+          if (!k || (thread && !longer_than_a_pixel(a, b))) continue;
+          const size_t at = slot(k);
+          if (tab[at] == k) shared += !thread || cols[at] == colours(a, b) ? 2 : 1;
+        }
+        if (shared >= 2) { state[i] = 2; add(p); more = true; }
+      }
+    }
+  }
+private:
+  std::vector<u32> left_;
+};
+
+#endif
 // A polygon narrower than a pixel: its vertices all on one line, or nearly. The DS's raster
 // fills at least a pixel a row between a polygon's edges, so such a polygon
 // is a line one pixel wide (The Dark Spire draws its wireframe dungeon with
@@ -3419,6 +3514,94 @@ static bool gpu_line_quad(vk::GpuPoly& o, vk::GpuVert* v) {
   return true;
 }
 
+#if DSPERATE_PI4
+// Textures larger than the game's (tex_upscale.h). A frame copies at most two megabytes of them into the arena: a new
+// place's arrive over a few frames, the game's own standing in until then.
+static constexpr u32 kTexCopyWords = 512u << 10;
+bool Renderer3D::tex_stale() const {
+  const u32 want = lean_ && lean_->large_textures() ? tex_level_wanted_.load(std::memory_order_relaxed) : 0;
+  if (want != tex_level_drawn_.load(std::memory_order_relaxed)) return true;
+  return want && tex_up_ && (tex_owed_.load(std::memory_order_relaxed) || tex_up_->made() != tex_made_seen_.load(std::memory_order_relaxed));
+}
+void Renderer3D::tex_begin() {
+  tex_level_ = lean_->large_textures() ? tex_level_wanted_.load(std::memory_order_relaxed) : 0;
+  tex_level_drawn_.store(tex_level_, std::memory_order_relaxed);
+  tex_owed_.store(false, std::memory_order_relaxed);
+  tex_budget_ = kTexCopyWords;
+  if (!tex_level_) return;
+  if (!tex_up_) { const char* e = std::getenv("DS_TEX_SYNC"); tex_up_ = std::make_unique<TexUpscaler>(e && std::atoi(e) != 0); }   // DS_TEX_SYNC=1: made and copied on the spot (comparisons)
+  if (tex_up_->sync()) tex_budget_ = ~0u;
+  tex_made_seen_.store(tex_up_->made(), std::memory_order_relaxed);
+}
+// The texture at 1 << `level` times its size, in the arena at *off; null: not yet, or not this one.
+const UpTexture* Renderer3D::tex_larger(GpuResident& res, const TextureCache::Ref& r, u32 level, u32 fmt, u32 w, u32 h, const TexCell* cell, u32* arena, u32 cap, u32* off) {
+  if (w * h > TexUpscaler::MAX_TEXELS || w * h != r.words) return nullptr;
+  if (res.up_version != r.version) {   // new contents
+    res.up_version = r.version; res.up_key = 0;
+    for (GpuResident::Up& u : res.up) u = GpuResident::Up{};
+    res.cells.clear();
+    if (tex_churn_.size() > 4096) tex_churn_.clear();   // ids the cache has long let go
+    const TexChurn& c = tex_churn_[r.id];
+    if (c.made <= 24 || c.made <= 2 * c.known) res.up_key = TexUpscaler::key(r.texels, w, h) | 1;   // else one the game draws into: always new, so left as it is
+  }
+  if (!res.up_key) return nullptr;
+  GpuResident::Up& u = cell ? res.cells[u64{cell->s} | u64{cell->t} << 12 | u64{cell->w} << 24 | u64{cell->h} << 36 | u64{level} << 48] : res.up[level - 1];
+  if (!u.t && (!u.asked || u.made != tex_up_->made())) {
+    bool fresh = false;
+    u.made = tex_up_->made();
+    const u32* from = r.texels;
+    if (cell) {
+      tex_cell_.resize(size_t{cell->w} * cell->h);
+      for (u32 y = 0; y < cell->h; ++y) std::memcpy(&tex_cell_[size_t{y} * cell->w], r.texels + size_t{cell->t + y} * w + cell->s, cell->w * sizeof(u32));
+      from = tex_cell_.data(); w = cell->w; h = cell->h;
+    }
+    if (!u.key) u.key = cell ? TexUpscaler::key(from, w, h) | 1 : res.up_key;
+    u.t = tex_up_->get(u.key, from, w, h, level, fmt == 1 || fmt == 6, &fresh);
+    if (!u.asked) { TexChurn& c = tex_churn_[r.id]; ++(fresh ? c.made : c.known); u.asked = true; }
+  }
+  if (!u.t) return nullptr;
+  const u32 n = static_cast<u32>(u.t->texels.size());
+  if (u.off == ~0u) {
+    if (gpu_arena_top_ + n > cap) return nullptr;   // until the arena starts over
+    u.off = gpu_arena_top_; gpu_arena_top_ += n;
+  }
+  if (u.done < n) {   // (written behind the arena's flushed end from the second frame on: this memory is coherent wherever the raster takes them)
+    const u32 now = std::min(n - u.done, tex_budget_);
+    std::memcpy(arena + u.off + u.done, u.t->texels.data() + u.done, size_t{now} * sizeof(u32));
+    u.done += now; tex_budget_ -= now;
+    if (u.done < n) { tex_owed_.store(true, std::memory_order_relaxed); return nullptr; }
+  }
+  *off = u.off;
+  return u.t.get();
+}
+// A rectangle of the screen that shows a rectangle of the texture, not all of it: what a game draws its 2D from (the
+// Castlevanias' menus and rooms, text).
+bool Renderer3D::tex_cell(const vk::GpuPoly& o, const vk::GpuVert* v, TexCell* c) {
+  if (o.nverts != 4 || v[1].w != v[0].w || v[2].w != v[0].w || v[3].w != v[0].w) return false;
+  const auto rect = [](s32 ax, s32 ay, s32 bx, s32 by, s32 cx, s32 cy, s32 dx, s32 dy) {
+    return (ay == by && bx == cx && cy == dy && dx == ax) || (ax == bx && by == cy && cx == dx && dy == ay);
+  };
+  if (!rect(v[0].fx, v[0].fy, v[1].fx, v[1].fy, v[2].fx, v[2].fy, v[3].fx, v[3].fy) || !rect(v[0].s, v[0].t, v[1].s, v[1].t, v[2].s, v[2].t, v[3].s, v[3].t)) return false;
+  // A sixteenth of a texel either way is not another texel: a mirrored one is given from -1 to 2047, say, for 0 to 2048.
+  const s32 s0 = (std::min(v[0].s, v[2].s) + 1) >> 4, s1 = (std::max(v[0].s, v[2].s) + 14) >> 4;
+  const s32 t0 = (std::min(v[0].t, v[2].t) + 1) >> 4, t1 = (std::max(v[0].t, v[2].t) + 14) >> 4;
+  if (s0 < 0 || t0 < 0 || s1 <= s0 || t1 <= t0 || s1 > static_cast<s32>(o.tex_w) || t1 > static_cast<s32>(o.tex_h)) return false;
+  *c = TexCell{static_cast<u32>(s0), static_cast<u32>(t0), static_cast<u32>(s1 - s0), static_cast<u32>(t1 - t0)};
+  return c->w != o.tex_w || c->h != o.tex_h;
+}
+// How much finer than the game's a texture is seen on a polygon: the level whose texels are about the raster's pixels,
+// or larger. One farther off reads the game's own, which is to the finer ones what a mipmap is.
+static u32 gpu_texture_level(const vk::GpuPoly& o, const vk::GpuVert* v, u32 scale2, u32 most) {
+  s64 xy = 0, st = 0;
+  for (u32 n = 1; n + 1 < o.nverts; ++n) {
+    xy += std::abs(s64{v[n].fx - v[0].fx} * (v[n + 1].fy - v[0].fy) - s64{v[n].fy - v[0].fy} * (v[n + 1].fx - v[0].fx));
+    st += std::abs(s64{v[n].s - v[0].s} * (v[n + 1].t - v[0].t) - s64{v[n].t - v[0].t} * (v[n + 1].s - v[0].s));
+  }
+  xy *= scale2 * scale2; st *= 4;   // texels and pixels of the raster
+  return st * 4 < xy ? most : st < xy ? std::min(most, 1u) : 0;
+}
+
+#endif
 bool Renderer3D::gpu_submit(const Gpu3D& gx, const Polygon* const* polys, u32 npoly) {
   using namespace ds::gpu::vk;
   const double t0 = g_gpu_trace.on ? now_ms() : 0;
@@ -3432,6 +3615,11 @@ bool Renderer3D::gpu_submit(const Gpu3D& gx, const Polygon* const* polys, u32 np
   u32 sc_cap = 0, nsc = 0; Raster3D::Scissor* const sc_buf = lean_->scissor_buffer(&sc_cap);
   lean_->scissor_count(0);
   const bool alpha_all_fail = rs_->alpha_ref >= 31;
+#if DSPERATE_PI4
+  tex_begin();
+  static thread_local NarrowSurface surface;
+  bool surface_built = false;
+#endif
   for (u32 i = 0; i < npoly; ++i) {
     const Polygon& p = *polys[i];
     if (p.degenerate) continue;
@@ -3461,9 +3649,22 @@ bool Renderer3D::gpu_submit(const Gpu3D& gx, const Polygon* const* polys, u32 np
       xmin = std::min(xmin, d.sx); xmax = std::max(xmax, d.sx);
     }
     o.xmin = xmin; o.xmax = xmax;
+#if DSPERATE_PI4
+    bool as_line = wire || (!p.shadow_mask && !p.shadow && ((p.texparam >> 26) & 7) == 0);
+#else
     const bool as_line = wire || (!p.shadow_mask && !p.shadow && ((p.texparam >> 26) & 7) == 0);
+#endif
     s32 mid2x = 0, mid2y = 0; bool steep_edge = false;
     if (wire) { mid2x = gv[nv].sx + gv[nv + 1].sx; mid2y = gv[nv].sy + gv[nv + 1].sy; steep_edge = std::abs(gv[nv + 1].sy - gv[nv].sy) >= std::abs(gv[nv + 1].sx - gv[nv].sx); }
+#if DSPERATE_PI4
+    if (as_line && !wire && lean_->scale2() > 2) {   // a narrow polygon of a surface is drawn as it is
+      bool thread = false;
+      if (NarrowSurface::narrow(gx, p, &thread)) {
+        if (!surface_built) { surface.build(gx, polys, npoly); surface_built = true; }
+        as_line = surface.state[i] != 2;
+      }
+    }
+#endif
     if (as_line && gpu_line_quad(o, gv + nv)) {
       if (wire) {
         // The outline is the polygon's own outermost pixels: its right side
@@ -3496,8 +3697,30 @@ bool Renderer3D::gpu_submit(const Gpu3D& gx, const Polygon* const* polys, u32 np
         gpu_arena_top_ += r.words;
       }
       o.tex_offset = res.off; o.tex_w = static_cast<u32>(sh.width); o.tex_h = static_cast<u32>(sh.height); o.flags |= DS_PF_TEXTURED;
+#if DSPERATE_PI4
+      bool tex_part = false;
+      if (u32 level = tex_level_ ? gpu_texture_level(o, gv + o.first_vert, lean_->scale2(), tex_level_) : 0; level) {
+        u32 off = 0;
+        TexCell cell;
+        const bool part = tex_cell(o, gv + o.first_vert, &cell);
+        const UpTexture* const up = tex_larger(res, r, level, fmt, o.tex_w, o.tex_h, part ? &cell : nullptr, tex, texcap, &off);
+        if (up && part) {   // from here on the polygon's texture is the cell
+          for (u32 j = 0; j < 4; ++j) { GpuVert& d = gv[o.first_vert + j]; d.s -= static_cast<s32>(cell.s * 16); d.t -= static_cast<s32>(cell.t * 16); }
+          o.tex_w = cell.w; o.tex_h = cell.h; o.texparam &= ~0xF0000u;
+        }
+        tex_part = up && part;
+        if (up) {
+          o.tex_offset = off; o.flags |= level > 1 ? DS_PF_TEX4X : DS_PF_TEX2X;
+          r.transparent = up->transparent; r.alpha_grid = up->alpha_grid; r.grid31 = up->grid31; r.grid_part = up->grid_part;   // where it cuts out and where it does not
+        }
+      }
+#endif
       const bool may_alpha = (p.texparam & (1u << 29)) || fmt == 5 || fmt == 7 || fmt == 1 || fmt == 6;
+#if DSPERATE_PI4
+      if (may_alpha && sc_buf && !tex_part) {   // drawn over what its texture has in it alone; nothing at all: not in the list
+#else
       if (may_alpha && sc_buf) {   // drawn over what its texture has in it alone; nothing at all: not in the list
+#endif
         s32 rect[4];
         const u32 how = gpu_tex_clip(r, o, gv + o.first_vert, rect);
         if (!how && !poly_dump()) { nv = o.first_vert; continue; }   // (kept under DS_R3D_POLYDUMP: the index is the list's)

@@ -74,11 +74,11 @@ msgstr ""
 msgid "PIP CORNER NEXT"
 msgstr ""
 
-#: src/frontend/sdl/input.cpp:117 src/frontend/sdl/settings.cpp:214
+#: src/frontend/sdl/input.cpp:117 src/frontend/sdl/settings.cpp:230
 msgid "FULLSCREEN"
 msgstr ""
 
-#: src/frontend/sdl/input.cpp:117 src/frontend/sdl/main.cpp:5977
+#: src/frontend/sdl/input.cpp:117 src/frontend/sdl/main.cpp:6136
 msgid "SCREENSHOT"
 msgstr ""
 
@@ -94,664 +94,676 @@ msgstr ""
 msgid "FPS"
 msgstr ""
 
-#: src/frontend/sdl/input.cpp:886 src/frontend/sdl/main.cpp:1434 src/frontend/sdl/main.cpp:3843
-#: src/frontend/sdl/main.cpp:3844 src/frontend/sdl/main.cpp:3880
+#: src/frontend/sdl/input.cpp:890 src/frontend/sdl/main.cpp:1463 src/frontend/sdl/main.cpp:3953
+#: src/frontend/sdl/main.cpp:3954 src/frontend/sdl/main.cpp:3990
 msgid "NONE"
 msgstr ""
 
 #. {1} is a DS button (A or B), {2} the button that resets the bindings.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/input.cpp:1129
+#: src/frontend/sdl/input.cpp:1133
 msgid "{1} IS UNREACHABLE; {2} TWICE RESETS"
 msgstr ""
 
 #. {1} and {2} are DS buttons (A, B, SELECT...).
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/input.cpp:1138
+#: src/frontend/sdl/input.cpp:1142
 msgid "{1} AND {2} SHARE A KEY"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/input.cpp:1139
+#: src/frontend/sdl/input.cpp:1143
 msgid "{1} AND {2} SHARE A BUTTON"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/input.cpp:1142 src/frontend/sdl/input.cpp:1149
+#: src/frontend/sdl/input.cpp:1146 src/frontend/sdl/input.cpp:1153
 msgid "{1} HIDES PAD {2}"
 msgstr ""
 
 #. {1} is a hotkey (SAVE STATE...), {2} a DS button (A, B, SELECT...).
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/input.cpp:1148
+#: src/frontend/sdl/input.cpp:1152
 msgid "{1} HIDES KEY {2}"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:889
+#: src/frontend/sdl/main.cpp:893
 msgid "REJECTED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1406
+#: src/frontend/sdl/main.cpp:1435
 msgid "MODIFIER"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1407
+#: src/frontend/sdl/main.cpp:1436
 msgid "STYLUS TAP"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1408
+#: src/frontend/sdl/main.cpp:1437
 msgid "STYLUS TAP (2)"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1409
+#: src/frontend/sdl/main.cpp:1438
 msgid "STYLUS STICK"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1410
+#: src/frontend/sdl/main.cpp:1439
 msgid "STYLUS HOLD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1411
+#: src/frontend/sdl/main.cpp:1440
 msgid "STICK DPAD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1412
+#: src/frontend/sdl/main.cpp:1441
 msgid "STICK ABXY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1414
+#: src/frontend/sdl/main.cpp:1443
 msgid "GRIP GREEN"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1415
+#: src/frontend/sdl/main.cpp:1444
 msgid "GRIP RED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1416
+#: src/frontend/sdl/main.cpp:1445
 msgid "GRIP YELLOW"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1417
+#: src/frontend/sdl/main.cpp:1446
 msgid "GRIP BLUE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1418
+#: src/frontend/sdl/main.cpp:1447
 msgid "GRIP STRUM"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1419
+#: src/frontend/sdl/main.cpp:1448
 msgid "GRIP STRUM (2)"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1422
+#: src/frontend/sdl/main.cpp:1451
 msgid "L STICK RIGHT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1423
+#: src/frontend/sdl/main.cpp:1452
 msgid "L STICK DOWN"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1424
+#: src/frontend/sdl/main.cpp:1453
 msgid "R STICK RIGHT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1425
+#: src/frontend/sdl/main.cpp:1454
 msgid "R STICK DOWN"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1426
+#: src/frontend/sdl/main.cpp:1455
 msgid "L2 AXIS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1427
+#: src/frontend/sdl/main.cpp:1456
 msgid "R2 AXIS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1437
+#: src/frontend/sdl/main.cpp:1466
 msgid "L STICK X"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1437
+#: src/frontend/sdl/main.cpp:1466
 msgid "L STICK Y"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1437
+#: src/frontend/sdl/main.cpp:1466
 msgid "R STICK X"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1437
+#: src/frontend/sdl/main.cpp:1466
 msgid "R STICK Y"
 msgstr ""
 
 #. an inverted axis: {1} is the stick axis, e.g. L STICK X.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1441
+#: src/frontend/sdl/main.cpp:1470
 msgid "{1} INV"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1658
+#: src/frontend/sdl/main.cpp:1687
 msgid "CONNECTED TO {1}  {2}"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1659
+#: src/frontend/sdl/main.cpp:1688
 msgid "NOT CONNECTED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1660
+#: src/frontend/sdl/main.cpp:1689
 msgid "LOOKING FOR NETWORKS..."
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1661
+#: src/frontend/sdl/main.cpp:1690
 msgid "JOINING {1}..."
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1662
+#: src/frontend/sdl/main.cpp:1691
 msgid "{1} DID NOT ACCEPT THE PASSPHRASE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1663
+#: src/frontend/sdl/main.cpp:1692
 msgid "A PASSPHRASE IS 8 TO 63 CHARACTERS"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1664
+#: src/frontend/sdl/main.cpp:1693
 msgid "NO ANSWER FROM {1}"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:1665
+#: src/frontend/sdl/main.cpp:1694
 msgid "JOINED {1}, BUT IT GAVE NO ADDRESS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1666
+#: src/frontend/sdl/main.cpp:1695
 msgid "THE WI-FI RADIO DID NOT START"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:1667
+#: src/frontend/sdl/main.cpp:1696
 msgid "WI-FI IS NOT AVAILABLE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2661
+#: src/frontend/sdl/main.cpp:2695
 msgid "COMPILING SHADERS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2662
+#: src/frontend/sdl/main.cpp:2696
 msgid "FIRST TIME ONLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2735
+#: src/frontend/sdl/main.cpp:2772
 msgid "STOPPING"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2736
+#: src/frontend/sdl/main.cpp:2773
 msgid "WAITING ON THE CARD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2737
+#: src/frontend/sdl/main.cpp:2774
 msgid "UNPACKING"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2738
+#: src/frontend/sdl/main.cpp:2775
 msgid "FIRST LAUNCH ONLY    B CANCELS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2764
+#: src/frontend/sdl/main.cpp:2801
 msgid "ANY BUTTON RETURNS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2772
+#: src/frontend/sdl/main.cpp:2809
 msgid "FILE CANNOT BE READ"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2773
+#: src/frontend/sdl/main.cpp:2810
 msgid "THE ZIP IS DAMAGED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2774
+#: src/frontend/sdl/main.cpp:2811
 msgid "NO GAME IN THE ZIP"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2776
+#: src/frontend/sdl/main.cpp:2813
 msgid "ZIP NOT SUPPORTED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2777
+#: src/frontend/sdl/main.cpp:2814
 msgid "NOT A DS GAME"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2800 src/frontend/sdl/main.cpp:5194
+#: src/frontend/sdl/main.cpp:2837 src/frontend/sdl/main.cpp:5345
 msgid "FIRMWARE IS BAD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2800 src/frontend/sdl/main.cpp:5194
+#: src/frontend/sdl/main.cpp:2837 src/frontend/sdl/main.cpp:5345
 msgid "DS BIOS IS BAD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2965
+#: src/frontend/sdl/main.cpp:3002
 msgid "DRASTIC"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2965
+#: src/frontend/sdl/main.cpp:3002
 msgid "RETROARCH"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2965
+#: src/frontend/sdl/main.cpp:3002
 msgid "RAW"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2973
+#: src/frontend/sdl/main.cpp:3010
 msgid "BLANK"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2974
+#: src/frontend/sdl/main.cpp:3011
 msgid "COMPRESSED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2975
+#: src/frontend/sdl/main.cpp:3012
 msgid "BESIDE THE ROM"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2979 src/frontend/sdl/settings.cpp:139
+#: src/frontend/sdl/main.cpp:3016 src/frontend/sdl/settings.cpp:149
 msgid "SAVE FILE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2979
+#: src/frontend/sdl/main.cpp:3016
 msgid "THIS GAME HAS MORE THAN ONE SAVE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2979 src/frontend/sdl/main.cpp:3065
+#: src/frontend/sdl/main.cpp:3016 src/frontend/sdl/main.cpp:3102
 msgid "DON'T ASK AGAIN FOR THIS GAME"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:2980
+#: src/frontend/sdl/main.cpp:3017
 msgid "A USE THIS SAVE   B THE NEWEST"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3061
+#: src/frontend/sdl/main.cpp:3098
 msgid "NO GBA GAME (RUMBLE PAK)"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3061
+#: src/frontend/sdl/main.cpp:3098
 msgid "NO GBA GAME"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3065
+#: src/frontend/sdl/main.cpp:3102
 msgid "GBA CARTRIDGE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3065
+#: src/frontend/sdl/main.cpp:3102
 msgid "THIS GAME SUPPORTS THESE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3066
+#: src/frontend/sdl/main.cpp:3103
 msgid "A INSERT   B NO GBA GAME"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3077 src/frontend/sdl/main.cpp:4871
+#: src/frontend/sdl/main.cpp:3114 src/frontend/sdl/main.cpp:5022
 msgid "SAVE CANNOT BE READ"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3101
+#: src/frontend/sdl/main.cpp:3138
 msgid "STATE NOT LOADED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3468
+#: src/frontend/sdl/main.cpp:3505
 msgid "NO SHORTCUT FOLDER"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3472
+#: src/frontend/sdl/main.cpp:3509
 msgid "NO DSI NAND (PATHS.DSI_NAND)"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3473
+#: src/frontend/sdl/main.cpp:3510
 msgid "NO DSI BIOS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3474
+#: src/frontend/sdl/main.cpp:3511
 msgid "THE DSI NAND CANNOT BE READ"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3477
+#: src/frontend/sdl/main.cpp:3514
 msgid "THE DSI BIOS CANNOT BE READ"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:3482
+#: src/frontend/sdl/main.cpp:3519
 msgid "{1} ADDED, {2} REMOVED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3843 src/frontend/sdl/settings.cpp:59
+#: src/frontend/sdl/main.cpp:3953 src/frontend/sdl/settings.cpp:63
 msgid "LEFT STICK"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3843 src/frontend/sdl/settings.cpp:59
+#: src/frontend/sdl/main.cpp:3953 src/frontend/sdl/settings.cpp:63
 msgid "RIGHT STICK"
 msgstr ""
 
 #. a hotkey's second binding: {1} is the hotkey, e.g. SAVE STATE.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:3875
+#: src/frontend/sdl/main.cpp:3985
 msgid "{1} (2)"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:3961
+#: src/frontend/sdl/main.cpp:4089
 msgid "IN THE FIRMWARE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4054 src/frontend/sdl/main.cpp:4094
+#: src/frontend/sdl/main.cpp:4182 src/frontend/sdl/main.cpp:4230
 msgid "NOT DURING A NETWORK SESSION"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4055
+#: src/frontend/sdl/main.cpp:4183
 msgid "ONLY WITH FRAMESKIP ON"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4057 src/frontend/sdl/main.cpp:4059 src/frontend/sdl/main.cpp:4080
+#: src/frontend/sdl/main.cpp:4185 src/frontend/sdl/main.cpp:4187 src/frontend/sdl/main.cpp:4216
 msgid "THIS SCREEN SCALES IN HARDWARE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4060 src/frontend/sdl/main.cpp:4062 src/frontend/sdl/main.cpp:4064
+#: src/frontend/sdl/main.cpp:4188 src/frontend/sdl/main.cpp:4190 src/frontend/sdl/main.cpp:4192
 msgid "BILINEAR IS ON"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4065
+#: src/frontend/sdl/main.cpp:4193
 msgid "ONLY WITH CHUNKY ON"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4068
+#: src/frontend/sdl/main.cpp:4196
 msgid "THIS SCREEN IS ALWAYS FULL"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4070
+#: src/frontend/sdl/main.cpp:4198
 msgid "NOT WITH TWO WINDOWS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4072 src/frontend/sdl/main.cpp:4074
+#: src/frontend/sdl/main.cpp:4200 src/frontend/sdl/main.cpp:4206
 msgid "PIP LAYOUT ONLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4075
+#: src/frontend/sdl/main.cpp:4203
+msgid "PIP AND SIDE LAYOUTS ONLY"
+msgstr ""
+
+#: src/frontend/sdl/main.cpp:4207
 msgid "ONLY WHEN THE PIP FADES"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4077 src/frontend/sdl/main.cpp:4082
+#: src/frontend/sdl/main.cpp:4209 src/frontend/sdl/main.cpp:4218
 msgid "DOMINANT LAYOUTS ONLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4079
+#: src/frontend/sdl/main.cpp:4212 src/frontend/sdl/main.cpp:4214
 msgid "PIP AND DOMINANT LAYOUTS ONLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4083
+#: src/frontend/sdl/main.cpp:4219
 msgid "ONLY WHEN THE RATIO IS AUTO"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4088
+#: src/frontend/sdl/main.cpp:4224
 msgid "THIS BUILD HAS NO NETWORKING"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4092
+#: src/frontend/sdl/main.cpp:4228
 msgid "ONLY WITH NETWORK FEATURES ON INTERNET"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4096
+#: src/frontend/sdl/main.cpp:4232
 msgid "NEEDS PATHS.DSI_GAMES OR PATHS.GAMES"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4098
+#: src/frontend/sdl/main.cpp:4234
 msgid "A DSI HAS NO GBA SLOT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4099
+#: src/frontend/sdl/main.cpp:4235
 msgid "THIS GAME READS NO GBA GAMES"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4100
+#: src/frontend/sdl/main.cpp:4236
 msgid "NEEDS PATHS.GBA_GAMES"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4102
+#: src/frontend/sdl/main.cpp:4238
 msgid "NO RUMBLE PAK IN SLOT 2"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4105
+#: src/frontend/sdl/main.cpp:4241
 msgid "NO DSI BIOS OR FIRMWARE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4108
+#: src/frontend/sdl/main.cpp:4244
 msgid "ONLY WHEN DSPERATE RUNS THE BACKLIGHTS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4110
+#: src/frontend/sdl/main.cpp:4246
 msgid "NO BOKTAI CARTRIDGE IN SLOT 2"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4115
+#: src/frontend/sdl/main.cpp:4249
+msgid "ONLY ON THE RASPBERRY PI'S GPU, WITH THE VULKAN PRESENT"
+msgstr ""
+
+#: src/frontend/sdl/main.cpp:4251
+msgid "ONLY ABOVE 1X, ON THE RASPBERRY PI'S GPU"
+msgstr ""
+
+#: src/frontend/sdl/main.cpp:4258
 msgid "GPU 3D IS NOT AVAILABLE HERE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4115
+#: src/frontend/sdl/main.cpp:4258
 msgid "ONLY WITH GPU 3D ON"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4116
+#: src/frontend/sdl/main.cpp:4259
 msgid "VULKAN ONLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4120
+#: src/frontend/sdl/main.cpp:4263
 msgid "NEEDS THE VULKAN PRESENT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4121
+#: src/frontend/sdl/main.cpp:4264
 msgid "NOT WITH CHUNKY ON"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4287
+#: src/frontend/sdl/main.cpp:4438
 msgid "SD CARD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4288
+#: src/frontend/sdl/main.cpp:4439
 msgid "LEFT OUT OF THE STATE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4289
+#: src/frontend/sdl/main.cpp:4440
 msgid "THE STATE HAD NO CARD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4289
+#: src/frontend/sdl/main.cpp:4440
 msgid "ITS FOLDER HAS CHANGED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4372
+#: src/frontend/sdl/main.cpp:4523
 msgid "LOCAL WIRELESS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4433
+#: src/frontend/sdl/main.cpp:4584
 msgid "WAITING FOR HOST"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4478
+#: src/frontend/sdl/main.cpp:4629
 msgid "SCAN FAILED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4478
+#: src/frontend/sdl/main.cpp:4629
 msgid "THE NETWORK REFUSED IT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4484
+#: src/frontend/sdl/main.cpp:4635
 msgid "LOOKING FOR A SESSION"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4492
+#: src/frontend/sdl/main.cpp:4643
 msgid "NO SESSION FOUND"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4492
+#: src/frontend/sdl/main.cpp:4643
 msgid "NOBODY IS HOSTING HERE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4500 src/frontend/sdl/main.cpp:5585
+#: src/frontend/sdl/main.cpp:4651 src/frontend/sdl/main.cpp:5740
 msgid "JOINED A SESSION"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4536
+#: src/frontend/sdl/main.cpp:4687
 msgid "ACHIEVEMENT UNLOCKED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4556
+#: src/frontend/sdl/main.cpp:4707
 msgid "NOT AVAILABLE IN THIS BUILD"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4559
+#: src/frontend/sdl/main.cpp:4710
 msgid "TURNED OFF"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4560
+#: src/frontend/sdl/main.cpp:4711
 msgid "NOT SIGNED IN"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4561
+#: src/frontend/sdl/main.cpp:4712
 msgid "SIGNING IN..."
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:4562 src/frontend/sdl/main.cpp:4564
+#: src/frontend/sdl/main.cpp:4713 src/frontend/sdl/main.cpp:4715
 msgid "SIGNED IN AS {1}"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4563
+#: src/frontend/sdl/main.cpp:4714
 msgid "LOADING ACHIEVEMENTS..."
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:4566
+#: src/frontend/sdl/main.cpp:4717
 msgid "NO ACHIEVEMENTS PUBLISHED FOR THIS GAME YET"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:4568
+#: src/frontend/sdl/main.cpp:4719
 msgid "NO ACHIEVEMENTS FOR THIS ROM - HASH {1}"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:4577
+#: src/frontend/sdl/main.cpp:4728
 msgid "{1}/{2} EARNED  {3}/{4} POINTS  (ENCORE)"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:4577
+#: src/frontend/sdl/main.cpp:4728
 msgid "{1}/{2} EARNED  {3}/{4} POINTS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5059
+#: src/frontend/sdl/main.cpp:5210
 msgid "PLAYER JOINED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5059
+#: src/frontend/sdl/main.cpp:5210
 msgid "PLAYER LEFT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5059
+#: src/frontend/sdl/main.cpp:5210
 msgid "SAVE STATES ARE OFF"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5059
+#: src/frontend/sdl/main.cpp:5210
 msgid "SAVE STATES ARE BACK"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:5133
+#: src/frontend/sdl/main.cpp:5284
 msgid "STATE {1} SAVED"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/main.cpp:5149
+#: src/frontend/sdl/main.cpp:5300
 msgid "STATE {1} LOADED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5193
+#: src/frontend/sdl/main.cpp:5344
 msgid "NO VALID FIRMWARE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5195
+#: src/frontend/sdl/main.cpp:5346
 msgid "BIOS AND FW NEEDED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5196
+#: src/frontend/sdl/main.cpp:5347
 msgid "DS BIOS NEEDED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5197
+#: src/frontend/sdl/main.cpp:5348
 msgid "FIRMWARE NEEDED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5198
+#: src/frontend/sdl/main.cpp:5349
 msgid "GAMES START WITHOUT THE DS MENU"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5667
+#: src/frontend/sdl/main.cpp:5822
 msgid "GPU 3D UNAVAILABLE"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5668
+#: src/frontend/sdl/main.cpp:5823
 msgid "DRAWING 3D ON THE CPU"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5677
+#: src/frontend/sdl/main.cpp:5832
 msgid "NOT SAVED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5679
+#: src/frontend/sdl/main.cpp:5834
 msgid "CHECK THE CARD: FULL OR READ-ONLY?"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5687
+#: src/frontend/sdl/main.cpp:5842
 msgid "TURBO TIMING"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5688
+#: src/frontend/sdl/main.cpp:5843
 msgid "NOT THE CONSOLE'S SPEED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5689
+#: src/frontend/sdl/main.cpp:5844
 msgid "GAMES MAY GLITCH OR HANG"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5695
+#: src/frontend/sdl/main.cpp:5850
 msgid "NAND SHORTCUTS"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5710
+#: src/frontend/sdl/main.cpp:5865
 msgid "DSI"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5711
+#: src/frontend/sdl/main.cpp:5866
 msgid "CPU TIMING IS NOT EXACT"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5712
+#: src/frontend/sdl/main.cpp:5867
 msgid "SYSTEM APPS MAY HANG"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5723
+#: src/frontend/sdl/main.cpp:5878
 msgid "DSI DSP"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5724
+#: src/frontend/sdl/main.cpp:5879
 msgid "UNKNOWN DSP PROGRAM"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5725
+#: src/frontend/sdl/main.cpp:5880
 msgid "WILL RUN VERY SLOWLY"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5978
+#: src/frontend/sdl/main.cpp:6137
 msgid "SAVED"
 msgstr ""
 
-#: src/frontend/sdl/main.cpp:5978
+#: src/frontend/sdl/main.cpp:6137
 msgid "COULD NOT BE SAVED"
 msgstr ""
 
@@ -759,7 +771,7 @@ msgstr ""
 msgid "CHEATS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:288 src/frontend/sdl/menu.cpp:1334 src/frontend/sdl/menu.cpp:1334
+#: src/frontend/sdl/menu.cpp:288 src/frontend/sdl/menu.cpp:1348 src/frontend/sdl/menu.cpp:1348
 msgid "OPTIONS"
 msgstr ""
 
@@ -852,283 +864,316 @@ msgid "ENCORE (NEXT LAUNCH)"
 msgstr ""
 
 #: src/frontend/sdl/menu.cpp:1113 src/frontend/sdl/settings.cpp:18 src/frontend/sdl/settings.cpp:29
-#: src/frontend/sdl/settings.cpp:55
+#: src/frontend/sdl/settings.cpp:59
 msgid "ON"
 msgstr ""
 
 #: src/frontend/sdl/menu.cpp:1113 src/frontend/sdl/settings.cpp:18 src/frontend/sdl/settings.cpp:24
 #: src/frontend/sdl/settings.cpp:26 src/frontend/sdl/settings.cpp:28 src/frontend/sdl/settings.cpp:29
-#: src/frontend/sdl/settings.cpp:42 src/frontend/sdl/settings.cpp:55 src/frontend/sdl/settings.cpp:56
-#: src/frontend/sdl/settings.cpp:59
+#: src/frontend/sdl/settings.cpp:32 src/frontend/sdl/settings.cpp:33 src/frontend/sdl/settings.cpp:46
+#: src/frontend/sdl/settings.cpp:59 src/frontend/sdl/settings.cpp:60 src/frontend/sdl/settings.cpp:63
 msgid "OFF"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1299 src/frontend/sdl/menu.cpp:1354
+#: src/frontend/sdl/menu.cpp:1308 src/frontend/sdl/menu.cpp:1368
 msgid "EMULATION"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1299 src/frontend/sdl/menu.cpp:1354
+#: src/frontend/sdl/menu.cpp:1308 src/frontend/sdl/menu.cpp:1368
 msgid "VISUAL FX"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1299 src/frontend/sdl/menu.cpp:1354 src/frontend/sdl/settings.cpp:219
+#: src/frontend/sdl/menu.cpp:1308 src/frontend/sdl/menu.cpp:1368 src/frontend/sdl/settings.cpp:236
+#: src/frontend/sdl/settings.cpp:238
 msgid "LAYOUT"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1299
+#: src/frontend/sdl/menu.cpp:1308
 msgid "CONTROLS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1299 src/frontend/sdl/menu.cpp:1354
+#: src/frontend/sdl/menu.cpp:1308 src/frontend/sdl/menu.cpp:1368
 msgid "ANALOG"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1299 src/frontend/sdl/menu.cpp:1354
+#: src/frontend/sdl/menu.cpp:1308 src/frontend/sdl/menu.cpp:1368
 msgid "DS OPTIONS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1304
+#: src/frontend/sdl/menu.cpp:1313
 msgid "EJECT SD CARD 2"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1304
+#: src/frontend/sdl/menu.cpp:1313
 msgid "SD CARD 2 CAN BE REMOVED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1304
+#: src/frontend/sdl/menu.cpp:1313
 msgid "SD CARD 2 IS IN USE"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1304
+#: src/frontend/sdl/menu.cpp:1313
 msgid "SD CARD 2 DID NOT EJECT"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1305 src/frontend/sdl/menu.cpp:1306
-msgid "SAVE TO < {1} >"
+#: src/frontend/sdl/menu.cpp:1315 src/frontend/sdl/menu.cpp:1316
+msgid "NEW CHANGES FOR < {1} >"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1305
+#: src/frontend/sdl/menu.cpp:1315 src/frontend/sdl/menu.cpp:1318
 msgid "THIS GAME"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1306
-msgid "GLOBAL"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1309
-msgid "CLEAR THIS GAME'S SETTINGS"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1309
-msgid "PRESS A AGAIN TO CLEAR"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1309
-msgid "THIS GAME'S SETTINGS CLEARED"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1310
-msgid "THIS GAME'S SETTINGS NOT CLEARED"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1310
-msgid "NO SETTINGS SAVED FOR THIS GAME"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1377
-msgid "COMPATIBLE CHEATS"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1398
-msgid "ENABLE ONE OF THIS ROM'S PATCHES, THEN SET ANALOG PATCH BELOW"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1402
-msgid "RESTART REQUIRED"
-msgstr ""
-
-#: src/frontend/sdl/menu.cpp:1403
-msgid "APPLIED WHEN THE MENU CLOSES"
+#: src/frontend/sdl/menu.cpp:1316 src/frontend/sdl/menu.cpp:1619
+msgid "ALL GAMES"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1507
+#: src/frontend/sdl/menu.cpp:1318 src/frontend/sdl/menu.cpp:1319
+msgid "SAVE TO < {1} >"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1319
+msgid "GLOBAL"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1323
+msgid "CLEAR THIS GAME'S SETTINGS"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1323
+msgid "PRESS A AGAIN TO CLEAR"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1323
+msgid "THIS GAME'S SETTINGS CLEARED"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1324
+msgid "THIS GAME'S SETTINGS NOT CLEARED"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1324
+msgid "NO SETTINGS SAVED FOR THIS GAME"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1396
+msgid "COMPATIBLE CHEATS"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1426
+msgid "ENABLE ONE OF THIS ROM'S PATCHES, THEN SET ANALOG PATCH BELOW"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1430
+msgid "RESTART REQUIRED"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1431
+msgid "APPLIED WHEN THE MENU CLOSES"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1452
+msgid "NOT KEPT BY GAME"
+msgstr ""
+
+#. {1} is a button.
+#. {1}, {2}... are filled in by the program; keep each one, in any order.
+#: src/frontend/sdl/menu.cpp:1454
+msgid "* ONLY THIS GAME   {1} AS ALL GAMES"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1455 src/frontend/sdl/menu.cpp:1619
+msgid "ALL GAMES, A CHANGE: ONLY THIS GAME"
+msgstr ""
+
+#. {1}, {2}... are filled in by the program; keep each one, in any order.
+#: src/frontend/sdl/menu.cpp:1456
+msgid "ALL GAMES   {1} ONLY THIS GAME"
+msgstr ""
+
+#. {1}, {2}... are filled in by the program; keep each one, in any order.
+#: src/frontend/sdl/menu.cpp:1547
 msgid "CONTROLS  {1}"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1507
+#: src/frontend/sdl/menu.cpp:1547
 msgid "PAD"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1507
+#: src/frontend/sdl/menu.cpp:1547
 msgid "KEYBOARD"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1535
+#: src/frontend/sdl/menu.cpp:1581
 msgid "STYLUS SPEED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1538
+#: src/frontend/sdl/menu.cpp:1584
 msgid "PRESS ANY..."
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1554
+#: src/frontend/sdl/menu.cpp:1600
 msgid "LEFT/RIGHT CHANGE SPEED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1555
+#: src/frontend/sdl/menu.cpp:1601
 msgid "PRESS THE CONTROL TO BIND,"
 msgstr ""
 
 #. {1} is a button.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1557
+#: src/frontend/sdl/menu.cpp:1603
 msgid "{1} AGAIN: RESET ALL"
 msgstr ""
 
 #. {1}, {2}, {3} are buttons; keep each beside the word it labels.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1559
+#: src/frontend/sdl/menu.cpp:1605
 msgid "{1} BIND   {2} CLEAR   {3} DEFAULTS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1560
+#: src/frontend/sdl/menu.cpp:1606
 msgid "UP/DOWN SELECT  L/R COLUMN"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1561
+#: src/frontend/sdl/menu.cpp:1607
 msgid "OR ESCAPE TO CANCEL"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1562
+#: src/frontend/sdl/menu.cpp:1608
 msgid "L/R KEYBOARD OR PAD"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1562
+#: src/frontend/sdl/menu.cpp:1608
 msgid "L/R SWAP COLUMN"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1606
+#: src/frontend/sdl/menu.cpp:1619
+msgid "ONLY THIS GAME"
+msgstr ""
+
+#: src/frontend/sdl/menu.cpp:1660
 msgid "SIGN-IN NETWORKS (802.1X) ARE NOT SUPPORTED"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1608
+#: src/frontend/sdl/menu.cpp:1662
 msgid "PASSPHRASE FOR {1}"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1617
+#: src/frontend/sdl/menu.cpp:1671
 msgid "OPEN"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1622
+#: src/frontend/sdl/menu.cpp:1676
 msgid "WI-FI"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1642
+#: src/frontend/sdl/menu.cpp:1696
 msgid "NO NETWORKS FOUND"
 msgstr ""
 
 #. {1}, {2} and {3} are face-button icons; keep each beside the word it labels.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1671
+#: src/frontend/sdl/menu.cpp:1725
 msgid "{1} BACK"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1672
+#: src/frontend/sdl/menu.cpp:1726
 msgid "{1} JOIN   {2} SCAN AGAIN   {3} BACK"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1684
+#: src/frontend/sdl/menu.cpp:1738
 msgid "LOWERCASE"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1684
+#: src/frontend/sdl/menu.cpp:1738
 msgid "CAPITALS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1684
+#: src/frontend/sdl/menu.cpp:1738
 msgid "SYMBOLS"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1713
+#: src/frontend/sdl/menu.cpp:1767
 msgid "RA USERNAME"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1713
+#: src/frontend/sdl/menu.cpp:1767
 msgid "RA PASSWORD"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1776
+#: src/frontend/sdl/menu.cpp:1830
 msgid "{1} TYPE   {2} DELETE   {3} SPACE"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1777
+#: src/frontend/sdl/menu.cpp:1831
 msgid "{1} TYPE   {2} DELETE"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1778
+#: src/frontend/sdl/menu.cpp:1832
 msgid "L CAPITALS   R SYMBOLS   START DONE   {1} CANCEL"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1828
+#: src/frontend/sdl/menu.cpp:1882
 msgid "SLOT < {1} >"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1868
+#: src/frontend/sdl/menu.cpp:1922
 msgid "DELETE STATE"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1868
+#: src/frontend/sdl/menu.cpp:1922
 msgid "STATE SLOT"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1868
+#: src/frontend/sdl/menu.cpp:1922
 msgid "MENU"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1868
+#: src/frontend/sdl/menu.cpp:1922
 msgid "PAUSED"
 msgstr ""
 
 #. {1} is a face-button icon.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1872
+#: src/frontend/sdl/menu.cpp:1926
 msgid "{1} DONE"
 msgstr ""
 
 #. {1} is a face-button icon.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1872
+#: src/frontend/sdl/menu.cpp:1926
 msgid "{1} DELETE"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1888
+#: src/frontend/sdl/menu.cpp:1942
 msgid "SURE?"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1888
+#: src/frontend/sdl/menu.cpp:1942
 msgid "USED"
 msgstr ""
 
-#: src/frontend/sdl/menu.cpp:1888
+#: src/frontend/sdl/menu.cpp:1942
 msgid "EMPTY"
 msgstr ""
 
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1889
+#: src/frontend/sdl/menu.cpp:1943
 msgid "AUTO {1}"
 msgstr ""
 
 #. a state slot's row: {1} is its number, {2} USED, EMPTY or SURE?.
 #. {1}, {2}... are filled in by the program; keep each one, in any order.
-#: src/frontend/sdl/menu.cpp:1891
+#: src/frontend/sdl/menu.cpp:1945
 msgid "{1} {2}"
 msgstr ""
 
@@ -1144,7 +1189,7 @@ msgstr ""
 msgid "CONSOLE (59.8)"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:22 src/frontend/sdl/settings.cpp:122
+#: src/frontend/sdl/settings.cpp:22 src/frontend/sdl/settings.cpp:132
 msgid "UNLIMITED"
 msgstr ""
 
@@ -1208,789 +1253,819 @@ msgstr ""
 msgid "DS LITE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:31
+#: src/frontend/sdl/settings.cpp:32
+msgid "2D LIGHT"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:32
+msgid "2D STRONG"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:35
 msgid "TOP"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:31
+#: src/frontend/sdl/settings.cpp:35
 msgid "BOTTOM"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:33
+#: src/frontend/sdl/settings.cpp:37
 msgid "GREY"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:33
+#: src/frontend/sdl/settings.cpp:37
 msgid "BROWN"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:33
+#: src/frontend/sdl/settings.cpp:37
 msgid "RED"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:33
+#: src/frontend/sdl/settings.cpp:37
 msgid "PINK"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:34
+#: src/frontend/sdl/settings.cpp:38
 msgid "ORANGE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:34
+#: src/frontend/sdl/settings.cpp:38
 msgid "YELLOW"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:34
+#: src/frontend/sdl/settings.cpp:38
 msgid "LIME"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:34
+#: src/frontend/sdl/settings.cpp:38
 msgid "GREEN"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:35
+#: src/frontend/sdl/settings.cpp:39
 msgid "DARK GREEN"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:35
+#: src/frontend/sdl/settings.cpp:39
 msgid "TURQUOISE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:35
+#: src/frontend/sdl/settings.cpp:39
 msgid "BLUE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:35
+#: src/frontend/sdl/settings.cpp:39
 msgid "DARK BLUE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:36
+#: src/frontend/sdl/settings.cpp:40
 msgid "PURPLE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:36
+#: src/frontend/sdl/settings.cpp:40
 msgid "VIOLET"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:36
+#: src/frontend/sdl/settings.cpp:40
 msgid "MAGENTA"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:36
+#: src/frontend/sdl/settings.cpp:40
 msgid "DARK PINK"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:37
+#: src/frontend/sdl/settings.cpp:41
 msgid "JANUARY"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:37
+#: src/frontend/sdl/settings.cpp:41
 msgid "FEBRUARY"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:37
+#: src/frontend/sdl/settings.cpp:41
 msgid "MARCH"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:37
+#: src/frontend/sdl/settings.cpp:41
 msgid "APRIL"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:38
+#: src/frontend/sdl/settings.cpp:42
 msgid "MAY"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:38
+#: src/frontend/sdl/settings.cpp:42
 msgid "JUNE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:38
+#: src/frontend/sdl/settings.cpp:42
 msgid "JULY"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:38
+#: src/frontend/sdl/settings.cpp:42
 msgid "AUGUST"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:39
+#: src/frontend/sdl/settings.cpp:43
 msgid "SEPTEMBER"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:39
+#: src/frontend/sdl/settings.cpp:43
 msgid "OCTOBER"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:39
+#: src/frontend/sdl/settings.cpp:43
 msgid "NOVEMBER"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:39
+#: src/frontend/sdl/settings.cpp:43
 msgid "DECEMBER"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:42 src/frontend/sdl/settings.cpp:53 src/frontend/sdl/settings.cpp:54
-#: src/frontend/sdl/settings.cpp:55 src/frontend/sdl/settings.cpp:56 src/frontend/sdl/settings.cpp:57
-#: src/frontend/sdl/settings.cpp:59 src/frontend/sdl/settings.cpp:60 src/frontend/sdl/settings.cpp:69
-#: src/frontend/sdl/settings.cpp:129 src/frontend/sdl/settings.cpp:203 src/frontend/sdl/settings.cpp:224
-#: src/frontend/sdl/settings.cpp:234
+#: src/frontend/sdl/settings.cpp:46 src/frontend/sdl/settings.cpp:57 src/frontend/sdl/settings.cpp:58
+#: src/frontend/sdl/settings.cpp:59 src/frontend/sdl/settings.cpp:60 src/frontend/sdl/settings.cpp:61
+#: src/frontend/sdl/settings.cpp:63 src/frontend/sdl/settings.cpp:64 src/frontend/sdl/settings.cpp:79
+#: src/frontend/sdl/settings.cpp:139 src/frontend/sdl/settings.cpp:213 src/frontend/sdl/settings.cpp:244
+#: src/frontend/sdl/settings.cpp:258
 msgid "AUTO"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:42
+#: src/frontend/sdl/settings.cpp:46
 msgid "HOST"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:42
+#: src/frontend/sdl/settings.cpp:46
 msgid "GUEST"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:43
+#: src/frontend/sdl/settings.cpp:47
 msgid "INTERNET"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:48
+#: src/frontend/sdl/settings.cpp:52
 msgctxt "wifi.dns"
 msgid "HOST"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:49
+#: src/frontend/sdl/settings.cpp:53
 msgid "JAPANESE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:49
+#: src/frontend/sdl/settings.cpp:53
 msgid "ENGLISH"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:49
+#: src/frontend/sdl/settings.cpp:53
 msgid "FRENCH"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:50
+#: src/frontend/sdl/settings.cpp:54
 msgid "GERMAN"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:50
+#: src/frontend/sdl/settings.cpp:54
 msgid "ITALIAN"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:50
+#: src/frontend/sdl/settings.cpp:54
 msgid "SPANISH"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:53 src/frontend/sdl/settings.cpp:54
+#: src/frontend/sdl/settings.cpp:57 src/frontend/sdl/settings.cpp:58
 msgid "RAW (.SAV)"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:53
+#: src/frontend/sdl/settings.cpp:57
 msgid "DRASTIC (.DSV)"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:53 src/frontend/sdl/settings.cpp:54
+#: src/frontend/sdl/settings.cpp:57 src/frontend/sdl/settings.cpp:58
 msgid "RETROARCH (.SRM)"
 msgstr ""
 
 #. the slot-2 motion accessory (Tony Hawk's Motion came with one).
-#: src/frontend/sdl/settings.cpp:56 src/frontend/sdl/settings.cpp:158
+#: src/frontend/sdl/settings.cpp:60 src/frontend/sdl/settings.cpp:168
 msgid "MOTION PACK"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:56
+#: src/frontend/sdl/settings.cpp:60
 msgid "MOTION CARD"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:57
+#: src/frontend/sdl/settings.cpp:61
 msgid "CONTROLLER"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:57
+#: src/frontend/sdl/settings.cpp:61
 msgid "SENSOR"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:57
+#: src/frontend/sdl/settings.cpp:61
 msgid "STICK"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:58
+#: src/frontend/sdl/settings.cpp:62
 msgid "RIGHT"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:58
+#: src/frontend/sdl/settings.cpp:62
 msgid "LEFT"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:59
+#: src/frontend/sdl/settings.cpp:63
 msgid "TWO STICKS"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:60
+#: src/frontend/sdl/settings.cpp:64
 msgid "PACKED"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:60
+#: src/frontend/sdl/settings.cpp:64
 msgid "EXTENDED"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:61
+#: src/frontend/sdl/settings.cpp:65
 msgid "VERTICAL"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:61
+#: src/frontend/sdl/settings.cpp:65
 msgid "HORIZONTAL"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:61
+#: src/frontend/sdl/settings.cpp:65
 msgid "SINGLE"
 msgstr ""
 
-#. PIP is picture in picture (the small screen over the large one); DOMINANT V and H, a large screen with a small one under or beside it. Match the CYCLE rows and PIP rows.
-#: src/frontend/sdl/settings.cpp:63
+#: src/frontend/sdl/settings.cpp:68 src/frontend/sdl/settings.cpp:72
 msgid "PIP"
 msgstr ""
 
-#. PIP is picture in picture (the small screen over the large one); DOMINANT V and H, a large screen with a small one under or beside it. Match the CYCLE rows and PIP rows.
-#: src/frontend/sdl/settings.cpp:63
+#: src/frontend/sdl/settings.cpp:68 src/frontend/sdl/settings.cpp:72
 msgid "DOMINANT V"
 msgstr ""
 
-#. PIP is picture in picture (the small screen over the large one); DOMINANT V and H, a large screen with a small one under or beside it. Match the CYCLE rows and PIP rows.
-#: src/frontend/sdl/settings.cpp:63
+#: src/frontend/sdl/settings.cpp:68 src/frontend/sdl/settings.cpp:72
 msgid "DOMINANT H"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:76
+#. a large screen with a small one at its side, covering nothing.
+#: src/frontend/sdl/settings.cpp:70
+msgid "SIDE"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:86
 msgid "TEST PATTERN"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:79
+#: src/frontend/sdl/settings.cpp:89
 msgid "TOP LEFT"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:79
+#: src/frontend/sdl/settings.cpp:89
 msgid "TOP RIGHT"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:79
+#: src/frontend/sdl/settings.cpp:89
 msgid "BOTTOM LEFT"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:79
+#: src/frontend/sdl/settings.cpp:89
 msgid "BOTTOM RIGHT"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:108
+#: src/frontend/sdl/settings.cpp:118
 msgid "MENU LANGUAGE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:109
+#: src/frontend/sdl/settings.cpp:119
 msgid "THE LANGUAGE OF THESE MENUS. AUTO FOLLOWS THE SYSTEM'S"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:110
+#: src/frontend/sdl/settings.cpp:120
 msgid "FRAMESKIP"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:111
+#: src/frontend/sdl/settings.cpp:121
 msgid "DRAW FEWER FRAMES. THE GAME STILL RUNS IN FULL"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:112
+#: src/frontend/sdl/settings.cpp:122
 msgid "FRAMESKIP MODE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:113
+#: src/frontend/sdl/settings.cpp:123
 msgid "ADAPTIVE SKIPS ONLY WHILE BEHIND REAL TIME"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:114
+#: src/frontend/sdl/settings.cpp:124
 msgid "FRAME LIMITER"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:115
+#: src/frontend/sdl/settings.cpp:125
 msgid "THE RATE THE GAME IS HELD TO. CONSOLE IS THE ONE THE GAME WAS WRITTEN FOR"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:117
+#: src/frontend/sdl/settings.cpp:127
 msgid "GAME SPEED"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:118
+#: src/frontend/sdl/settings.cpp:128
 msgid "HOW FAST THE GAME RUNS AGAINST THE LIMITER"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:121
+#: src/frontend/sdl/settings.cpp:131
 msgid "FAST FORWARD SPEED"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:122
+#: src/frontend/sdl/settings.cpp:132
 msgid "AT LEAST THIS MANY TIMES REAL TIME WHILE FAST FORWARD IS HELD"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:123
+#: src/frontend/sdl/settings.cpp:133
 msgid "FAST FORWARD SKIP"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:124
+#: src/frontend/sdl/settings.cpp:134
 msgid "WHILE FAST FORWARDING, SHOW ONE FRAME IN THIS MANY PLUS ONE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:127
+#: src/frontend/sdl/settings.cpp:137
 msgid "AUDIO BUFFER"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:128
+#: src/frontend/sdl/settings.cpp:138
 msgid "SOUND HELD AHEAD. LOWER IS LESS DELAY, LESS SLACK BEFORE A LATE FRAME IS HEARD"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:130
+#: src/frontend/sdl/settings.cpp:140
 msgid "HARDWARE AUDIO"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:131
+#: src/frontend/sdl/settings.cpp:141
 msgid "THE CONSOLE'S OWN OUTPUT: A DS'S 10 BITS AND NOTHING ABOVE 16 KHZ, OR A DSI'S CODEC FILTER"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:133
+#: src/frontend/sdl/settings.cpp:143
 msgid "CPU TIMING"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:134
+#: src/frontend/sdl/settings.cpp:144
 msgid "EXACT IS THE CONSOLE'S, AND SLOWER TO RUN. TURBO GIVES GAMES MORE CPU: SMOOTHER, MAY BREAK SOME"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:135
+#: src/frontend/sdl/settings.cpp:145
 msgid "AUTOSAVE ON QUIT"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:136
+#: src/frontend/sdl/settings.cpp:146
 msgid "SAVE A STATE WHEN THE EMULATOR EXITS, TO RESUME FROM"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:137
+#: src/frontend/sdl/settings.cpp:147
 msgid "AUTOLOAD ON START"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:138
+#: src/frontend/sdl/settings.cpp:148
 msgid "WHEN A GAME STARTS, RESUME FROM ITS AUTOSAVED STATE IF THERE IS ONE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:140
+#: src/frontend/sdl/settings.cpp:150
 msgid "WHICH OF A GAME'S SAVE FILES IT USES. AUTO: THE ONLY ONE, OR ASK WHEN THERE ARE MORE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:141
+#: src/frontend/sdl/settings.cpp:151
 msgid "DSI ENHANCED GAMES"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:142
+#: src/frontend/sdl/settings.cpp:152
 msgid "RUN DSI-ENHANCED GAME CARDS AS A DSI. NEEDS THE DSI BIOS, AND RUNS HEAVIER"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:143
+#: src/frontend/sdl/settings.cpp:153
 msgid "HIDE NAND DSIWARE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:144
+#: src/frontend/sdl/settings.cpp:154
 msgid "DSI MENU: HIDE THE NAND DUMP'S OWN TITLES. THE DUMP IS NOT CHANGED"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:145
+#: src/frontend/sdl/settings.cpp:155
 msgid "DSI NAND LINKS"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:146
+#: src/frontend/sdl/settings.cpp:156
 msgid "GAME LIST ENTRIES THAT START THE NAND'S DSIWARE WITHOUT THE DSI MENU"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:148
+#: src/frontend/sdl/settings.cpp:158
 msgid "ASK FOR GBA GAME"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:149
+#: src/frontend/sdl/settings.cpp:159
 msgid "BEFORE THIS GAME STARTS, OFFER THE GBA GAMES IT READS. KEPT FOR THIS GAME"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:150
+#: src/frontend/sdl/settings.cpp:160
 msgid "GBA SAVE FILE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:151
+#: src/frontend/sdl/settings.cpp:161
 msgid "WHICH OF THE GBA GAME'S SAVE FILES IT USES. AUTO: THE ONLY ONE, OR ASK WHEN THERE ARE MORE"
 msgstr ""
 
 #. Nintendo's slot-2 accessory: its official name in your language where it has one.
-#: src/frontend/sdl/settings.cpp:153
+#: src/frontend/sdl/settings.cpp:163
 msgid "RUMBLE PAK"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:154
+#: src/frontend/sdl/settings.cpp:164
 msgid "IN SLOT 2 WHEN NO GBA GAME IS. AUTO: WHEN THE CONTROLLER CAN RUMBLE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:155
+#: src/frontend/sdl/settings.cpp:165
 msgid "RUMBLE STRENGTH"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:156
+#: src/frontend/sdl/settings.cpp:166
 msgid "HOW HARD THE MOTOR RUNS WHEN THE GAME RUMBLES"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:159
+#: src/frontend/sdl/settings.cpp:169
 msgid "A TILT SENSOR IN SLOT 2. AUTO: FOR THE GAME THAT NEEDS IT"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:160
+#: src/frontend/sdl/settings.cpp:170
 msgid "TILT FROM"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:161
+#: src/frontend/sdl/settings.cpp:171
 msgid "THE CONTROLLER'S OR HANDHELD'S OWN SENSOR WHERE THERE IS ONE, ELSE A STICK"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:162
+#: src/frontend/sdl/settings.cpp:172
 msgid "TILT STICK"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:163
+#: src/frontend/sdl/settings.cpp:173
 msgid "THE STICK THAT TILTS WHEN THERE IS NO SENSOR. THE PEN LETS GO OF IT MEANWHILE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:164
+#: src/frontend/sdl/settings.cpp:174
 msgid "SOLAR SENSOR"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:165
+#: src/frontend/sdl/settings.cpp:175
 msgid "THE SUNLIGHT A BOKTAI CARTRIDGE SEES: 0 DARK, 10 FULL SUN"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:166
+#: src/frontend/sdl/settings.cpp:176
 msgid "NETWORK FEATURES"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:167
+#: src/frontend/sdl/settings.cpp:177
 msgid "LOCAL WIRELESS, OR INTERNET. AUTO JOINS A SESSION, ELSE HOSTS ONE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:169
+#: src/frontend/sdl/settings.cpp:179
 msgid "WHERE THE GAME LOOKS UP ITS SERVERS. NINTENDO'S ARE GONE; WIIMMFI OR WIILINK REPLACE THEM"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:174
+#: src/frontend/sdl/settings.cpp:184
 msgid "ANALOG PATCH"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:175
+#: src/frontend/sdl/settings.cpp:185
 msgid "NEEDS A CPAD CHEAT ON. AUTO USES CONTROLS AS AVAILABLE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:176
+#: src/frontend/sdl/settings.cpp:186
 msgid "ANALOG DEADZONE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:177
+#: src/frontend/sdl/settings.cpp:187
 msgid "HOW FAR A STICK MUST MOVE BEFORE AN ANALOG PATCH SEES IT"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:178
+#: src/frontend/sdl/settings.cpp:188
 msgid "LEFT SENSITIVITY"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:179 src/frontend/sdl/settings.cpp:182
+#: src/frontend/sdl/settings.cpp:189 src/frontend/sdl/settings.cpp:192
 msgid "UNDER 100 CAPS THE TOP SPEED; OVER 100 GETS THERE WITH LESS TRAVEL"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:181
+#: src/frontend/sdl/settings.cpp:191
 msgid "RIGHT SENSITIVITY"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:184
+#: src/frontend/sdl/settings.cpp:194
 msgid "ANALOG INVERT Y"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:185
+#: src/frontend/sdl/settings.cpp:195
 msgid "FLIP THE STICKS' UP AND DOWN FOR AN ANALOG PATCH"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:186
+#: src/frontend/sdl/settings.cpp:196
 msgid "ANALOG LAYOUT"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:187
+#: src/frontend/sdl/settings.cpp:197
 msgid "HOW THE PATCH WANTS STICK DATA ARRANGED. AUTO READS THE PATCH"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:192
+#: src/frontend/sdl/settings.cpp:202
 msgid "INTEGER SCALE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:193
+#: src/frontend/sdl/settings.cpp:203
 msgid "WHOLE PANEL PIXELS PER DS PIXEL. UNDER LETTERBOXES, OVER CROPS"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:194
+#: src/frontend/sdl/settings.cpp:204
 msgid "BILINEAR"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:195
+#: src/frontend/sdl/settings.cpp:205
 msgid "SMOOTH SCALING. OVERRIDES THE GRID, SEAMS AND CHUNKY"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:196
+#: src/frontend/sdl/settings.cpp:206
 msgid "LCD GRID"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:197
+#: src/frontend/sdl/settings.cpp:207
 msgid "A DARK SEAM AROUND EVERY DS PIXEL, LIKE THE ORIGINAL SCREEN"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:198
+#: src/frontend/sdl/settings.cpp:208
 msgid "SEAM"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:199
+#: src/frontend/sdl/settings.cpp:209
 msgid "DARK DRAWS THE GRID. BLEND SOFTENS ONLY THE STRADDLING PIXEL"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:200
+#: src/frontend/sdl/settings.cpp:210
 msgid "CHUNKY"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:201
+#: src/frontend/sdl/settings.cpp:211
 msgid "DRAW BLOCKS OF DS PIXELS AS ONE FLAT CELL, FOR PANELS AT ODD SCALES"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:202
+#: src/frontend/sdl/settings.cpp:212
 msgid "CHUNKY CELL"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:203
+#: src/frontend/sdl/settings.cpp:213
 msgid "PANEL PIXELS PER CELL"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:204
+#: src/frontend/sdl/settings.cpp:214
 msgid "COLOUR"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:205
+#: src/frontend/sdl/settings.cpp:215
 msgid "ANOTHER SCREEN'S COLOURS: THE ORIGINAL DS, OR THE BRIGHTER DS LITE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:206
+#: src/frontend/sdl/settings.cpp:216
 msgid "ANTI-ALIASING"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:207
+#: src/frontend/sdl/settings.cpp:217
 msgid "THE DS'S OWN EDGE BLEND IN CPU RENDER. ON GPU: 4X MSAA WITH ON, THE DS'S EDGE BLEND AT 1X WITH DS"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:209
+#: src/frontend/sdl/settings.cpp:219
 msgid "DRAW THE 3D LAYER ON THE GPU WHEN POSSIBLE, OTHERWISE CPU IS USED"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:210
+#: src/frontend/sdl/settings.cpp:220
 msgid "GPU 3D SCALE"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:211
+#: src/frontend/sdl/settings.cpp:221
 msgid "THE MOST THE GPU DRAWS 3D AT, TIMES THE DS'S (VULKAN ONLY). A SMALLER VIEW TAKES LESS. 2D STAYS AS IT IS"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:212
-msgid "FPS COUNTER"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:213
-msgid "FRAMES PER SECOND IN THE CORNER OF THE SCREEN"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:220
-msgid "HOW THE TWO SCREENS SHARE THE WINDOW"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:221
-msgid "MAIN SCREEN"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:222
-msgid "THE SCREEN SHOWN ALONE, LARGE OR FIRST"
-msgstr ""
-
 #: src/frontend/sdl/settings.cpp:223
-msgid "SCREEN GAP"
+msgid "3D TEXTURES"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:224
-msgid "PANEL PIXELS BETWEEN THE TWO SCREENS WHEN THEY ARE STACKED OR SIDE BY SIDE. AUTO PUSHES THEM TO THE EDGES"
+msgid "THE MOST THE 3D'S TEXTURES ARE REDRAWN AT, TIMES THEIR SIZE. KEPT IN MEMORY"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:225
-msgid "PIP CORNER"
+msgid "FILTER"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:226
-msgid "WHERE THE SMALL SCREEN SITS"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:227
-msgid "PIP SIZE"
+msgid "2D: SMOOTHS THE STEPS OF 2D ART. LCD, DS LITE, CRT: THE LOOK OF THAT SCREEN. DS LITE AND ULTRA ARE HEAVIER"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:228
-msgid "HOW BIG THE SMALL SCREEN IS AGAINST THE LARGE ONE"
+msgid "FPS COUNTER"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:229
-msgid "PIP OPACITY"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:230
-msgid "HOW SOLID THE SMALL SCREEN IS AT REST"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:231
-msgid "PIP TOUCH HOLD"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:232
-msgid "FRAMES THE SMALL SCREEN STAYS SOLID AFTER IT IS TOUCHED"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:232
-msgid "NEVER FADE"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:233
-msgid "DOMINANT RATIO"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:234
-msgid "THE SMALLER SCREEN'S SIZE. AUTO FITS WHOLE PIXELS"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:235
-msgid "DOMINANT THRESHOLD"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:236
-msgid "THE SMALLEST SECONDARY AUTO WILL ACCEPT"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:237
-msgid "SMALL SCREEN FX"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:238
-msgid "VISUAL FX ON THE SMALLER SCREEN TOO. OFF SHOWS IT PLAIN: NO GRID, SEAMS, BILINEAR OR CHUNKY"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:239
-msgid "LAYOUT FROM STATES"
+msgid "FRAMES PER SECOND IN THE CORNER OF THE SCREEN"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:240
-msgid "A LOADED SAVE STATE BRINGS BACK THE LAYOUT IT WAS MADE WITH. OFF KEEPS THE ONE IN USE"
+msgid "HOW THE TWO SCREENS SHARE THE WINDOW"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:241
-msgid "CYCLE VERTICAL"
+msgid "MAIN SCREEN"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:242 src/frontend/sdl/settings.cpp:244 src/frontend/sdl/settings.cpp:246
-#: src/frontend/sdl/settings.cpp:248 src/frontend/sdl/settings.cpp:250
-msgid "THE LAYOUT HOTKEYS STEP THROUGH THE TICKED LAYOUTS"
+#: src/frontend/sdl/settings.cpp:242
+msgid "THE SCREEN SHOWN ALONE, LARGE OR FIRST"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:243
-msgid "CYCLE HORIZONTAL"
+msgid "SCREEN GAP"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:245
-msgid "CYCLE SINGLE"
+#: src/frontend/sdl/settings.cpp:244
+msgid "PANEL PIXELS BETWEEN THE TWO SCREENS WHEN THEY ARE STACKED OR SIDE BY SIDE. AUTO PUSHES THEM TO THE EDGES"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:247
-msgid "CYCLE PIP"
+#: src/frontend/sdl/settings.cpp:246 src/frontend/sdl/settings.cpp:248
+msgid "PIP CORNER"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:249
-msgid "CYCLE DOMINANT V"
+#: src/frontend/sdl/settings.cpp:250
+msgid "WHERE THE SMALL SCREEN SITS"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:251
-msgid "CYCLE DOMINANT H"
+msgid "PIP SIZE"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:252
-msgid "THE LAYOUT HOTKEYS STEP THROUGH THE TICKED LAYOUTS. ONE ALWAYS STAYS"
+msgid "HOW BIG THE SMALL SCREEN IS AGAINST THE LARGE ONE"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:253
+msgid "PIP OPACITY"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:254
+msgid "HOW SOLID THE SMALL SCREEN IS AT REST"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:255
+msgid "PIP TOUCH HOLD"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:256
+msgid "FRAMES THE SMALL SCREEN STAYS SOLID AFTER IT IS TOUCHED"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:256
+msgid "NEVER FADE"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:257
+msgid "DOMINANT RATIO"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:258
+msgid "THE SMALLER SCREEN'S SIZE. AUTO FITS WHOLE PIXELS"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:259
-msgid "NICKNAME"
+msgid "DOMINANT THRESHOLD"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:260
-msgid "WHAT GAMES CALL YOU"
+msgid "THE SMALLEST SECONDARY AUTO WILL ACCEPT"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:261
-msgid "MESSAGE"
+msgid "SMALL SCREEN FX"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:262
-msgid "THE GREETING THE DS MENU SHOWS"
+msgid "VISUAL FX ON THE SMALLER SCREEN TOO. OFF SHOWS IT PLAIN: NO GRID, SEAMS, BILINEAR OR CHUNKY"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:263
-msgid "FAVOURITE COLOUR"
+msgid "LAYOUT FROM STATES"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:264
-msgid "SOME GAMES COLOUR THEMSELVES WITH IT"
+msgid "A LOADED SAVE STATE BRINGS BACK THE LAYOUT IT WAS MADE WITH. OFF KEEPS THE ONE IN USE"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:265
-msgid "BIRTHDAY MONTH"
+msgid "CYCLE VERTICAL"
 msgstr ""
 
-#: src/frontend/sdl/settings.cpp:266
-msgid "GAMES THAT WISH YOU A HAPPY BIRTHDAY USE THIS"
+#: src/frontend/sdl/settings.cpp:266 src/frontend/sdl/settings.cpp:268 src/frontend/sdl/settings.cpp:270
+#: src/frontend/sdl/settings.cpp:272 src/frontend/sdl/settings.cpp:274 src/frontend/sdl/settings.cpp:279
+msgid "THE LAYOUT HOTKEYS STEP THROUGH THE TICKED LAYOUTS"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:267
-msgid "BIRTHDAY DAY"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:268
-msgid "NOT CHECKED AGAINST THE MONTH, AS THE CONSOLE DOES NOT EITHER"
+msgid "CYCLE HORIZONTAL"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:269
-msgid "LANGUAGE"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:270
-msgid "THE LANGUAGE MULTI-LANGUAGE GAMES START IN"
+msgid "CYCLE SINGLE"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:271
-msgid "BRIGHTNESS"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:272
-msgid "THE SCREENS' BACKLIGHT, AS THE DSI'S FIVE LEVELS. THE DSI MENU'S OWN BUTTON MOVES IT TOO"
+msgid "CYCLE PIP"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:273
-msgid "SYNC DSI SETTINGS"
-msgstr ""
-
-#: src/frontend/sdl/settings.cpp:274
-msgid "ONE OWNER FOR THE DS AND THE DSI MENU. OFF KEEPS THE DSI'S SETTINGS APART"
+msgid "CYCLE DOMINANT V"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:275
-msgid "DSI CAMERA PICTURE"
+msgid "CYCLE DOMINANT H"
 msgstr ""
 
 #: src/frontend/sdl/settings.cpp:276
+msgid "THE LAYOUT HOTKEYS STEP THROUGH THE TICKED LAYOUTS. ONE ALWAYS STAYS"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:278
+msgid "CYCLE SIDE"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:287
+msgid "NICKNAME"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:288
+msgid "WHAT GAMES CALL YOU"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:289
+msgid "MESSAGE"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:290
+msgid "THE GREETING THE DS MENU SHOWS"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:291
+msgid "FAVOURITE COLOUR"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:292
+msgid "SOME GAMES COLOUR THEMSELVES WITH IT"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:293
+msgid "BIRTHDAY MONTH"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:294
+msgid "GAMES THAT WISH YOU A HAPPY BIRTHDAY USE THIS"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:295
+msgid "BIRTHDAY DAY"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:296
+msgid "NOT CHECKED AGAINST THE MONTH, AS THE CONSOLE DOES NOT EITHER"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:297
+msgid "LANGUAGE"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:298
+msgid "THE LANGUAGE MULTI-LANGUAGE GAMES START IN"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:299
+msgid "BRIGHTNESS"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:300
+msgid "THE SCREENS' BACKLIGHT, AS THE DSI'S FIVE LEVELS. THE DSI MENU'S OWN BUTTON MOVES IT TOO"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:301
+msgid "SYNC DSI SETTINGS"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:302
+msgid "ONE OWNER FOR THE DS AND THE DSI MENU. OFF KEEPS THE DSI'S SETTINGS APART"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:303
+msgid "DSI CAMERA PICTURE"
+msgstr ""
+
+#: src/frontend/sdl/settings.cpp:304
 msgid "WHAT THE DSI'S CAMERAS SEE: A PICTURE FROM PATHS.DSI_PHOTOS, OR COLOUR BARS"
 msgstr ""

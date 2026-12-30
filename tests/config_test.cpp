@@ -163,6 +163,38 @@ void test_round_trip() {
   CHECK(seen == 1);
 }
 
+#if DSPERATE_PI4
+// What this build adds to the written defaults is all there: an update of the original can move the lines it goes beside.
+void test_default_additions() {
+  std::remove(kPath);
+  ds::sdl::Config::write_default(kPath);
+  const std::string t = read();
+  for (const char* s : {"| dominant_h | side\n", ",dominant_h,side ", "\n# gpu3d_textures = 1", "\n# filter_2d = off", "the menu: \"only this game\""}) CHECK(t.find(s) != std::string::npos);
+  const size_t video = t.find("\n[video]"), ours = t.find("\n# gpu3d_textures = ");
+  CHECK(video < ours && t.find("\n[", video + 1) > ours);   // in their own section
+  std::remove(kPath);
+}
+
+// One key taken out leaves the rest as it was; the file goes with its last key, but not with a comment in it.
+void test_erase() {
+  write("# mine\n[video]\nlinear = true\naa = false\n[emu]\nlinear = 7\n");
+  CHECK(ds::sdl::Config::erase(kPath, "video.linear"));
+  ds::sdl::Config c;
+  CHECK(c.load(kPath));
+  CHECK(!c.has("video.linear") && c.str("video.aa") == "false" && c.str("emu.linear") == "7");
+  CHECK(ds::sdl::Config::erase(kPath, "video.nothing"));
+  write("[video]\nlinear = true\n\n");
+  CHECK(ds::sdl::Config::erase(kPath, "video.linear"));
+  ds::sdl::Config none;
+  CHECK(!none.load(kPath));
+  CHECK(ds::sdl::Config::erase(kPath, "video.linear"));      // no file: nothing to take out
+  write("# mine\n[video]\nlinear = true\n");
+  CHECK(ds::sdl::Config::erase(kPath, "video.linear"));
+  ds::sdl::Config left;
+  CHECK(left.load(kPath));
+}
+
+#endif
 // Later loads win, which is how the per-game file overrides the global one
 // and the command line overrides both.
 void test_layering() {
@@ -212,6 +244,10 @@ int main() {
   test_store_keeps_the_file();
   test_store_adds_keys_and_sections();
   test_round_trip();
+#if DSPERATE_PI4
+  test_erase();
+  test_default_additions();
+#endif
   test_layering();
   test_retired_keys_load();
   test_pins_and_profile_defaults();

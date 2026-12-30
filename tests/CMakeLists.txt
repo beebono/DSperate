@@ -96,6 +96,11 @@ add_executable(test_texcache texcache_test.cpp)
 target_link_libraries(test_texcache PRIVATE dsperate_core)
 add_test(NAME texcache COMMAND test_texcache)
 
+if(DSPERATE_PI4)
+  add_executable(test_lean_hide lean_hide_test.cpp)
+  target_link_libraries(test_lean_hide PRIVATE dsperate_core)
+  add_test(NAME lean_hide COMMAND test_lean_hide)
+endif()
 # The pause menu is frontend code; the test links the one translation unit it
 # needs rather than the SDL frontend (which is an executable, and needs a
 # display to do anything).
@@ -257,6 +262,13 @@ if(DSPERATE_VULKAN AND DSPERATE_VULKAN_INCLUDE AND SDL2_FOUND AND CMAKE_SYSTEM_N
   target_link_libraries(gpu_present_probe PRIVATE dsperate_core ${SDL2_LIBRARIES} ${CMAKE_DL_LIBS})
   target_include_directories(gpu_present_probe PRIVATE ${DSPERATE_VULKAN_INCLUDE} ${SDL2_INCLUDE_DIRS} ${PROJECT_SOURCE_DIR})
   target_compile_definitions(gpu_present_probe PRIVATE DSPERATE_PRESENT_SHADER_DIR="${PROJECT_SOURCE_DIR}/src/frontend/sdl/shaders")
+  if(DSPERATE_PI4 AND DSPERATE_JIT)
+    # A whole frame's GPU work (raster, merge, 1080p present) from a save state, off screen. Device-only, not a test.
+    add_executable(frame_bench frame_bench.cpp ${PROJECT_SOURCE_DIR}/src/frontend/sdl/gpu_present.cpp ${PROJECT_SOURCE_DIR}/src/frontend/sdl/dmaheap.cpp)
+    target_link_libraries(frame_bench PRIVATE dsperate_core ${SDL2_LIBRARIES} ${CMAKE_DL_LIBS})
+    target_include_directories(frame_bench PRIVATE ${DSPERATE_VULKAN_INCLUDE} ${SDL2_INCLUDE_DIRS} ${PROJECT_SOURCE_DIR})
+    target_compile_definitions(frame_bench PRIVATE DSPERATE_PRESENT_SHADER_DIR="${PROJECT_SOURCE_DIR}/src/frontend/sdl/shaders")
+  endif()
 endif()
 
 # The frontend's translations: the .po reader, locale names, user catalogs,

@@ -1,0 +1,23 @@
+# The build with DSPERATE_PI4, apart from ci.yml, which builds without it.
+name: Pi 4
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: tools/ci_deps.sh native
+      - name: Build and test
+        run: |
+          cmake --preset host -DDSPERATE_PI4=ON | tee configure.log
+          grep -q "Vulkan presenter and 3D raster enabled" configure.log
+          cmake --build --preset host
+          ctest --preset host --output-on-failure

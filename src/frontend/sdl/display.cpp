@@ -114,6 +114,43 @@ void Display::rotate_out(u32* dst, u32 dst_pitch) const {
 void Display::presented_size(int& w, int& h) const {
   SDL_GetWindowSize(win_, &w, &h);
   if (turned_) std::swap(w, h);
+#if DSPERATE_PI4
+  scale_canvas(w, h);
+}
+
+void Display::scale_canvas(int& w, int& h) const {
+  if (!gpu_ || !out_ || !out_->scales() || w <= 0 || h <= 0) return;
+  if (filter_2d_ >= 3 && gpu_->filter_2d()) return;   // a screen filter draws the panel's own pixels
+  const int lw = rotated() ? h : w, lh = rotated() ? w : h;
+  View v[SCREENS] = {};
+  int n = SCREENS;
+  if (only_screen_ >= 0) { v[0] = frontend::place_single(only_screen_, lw, lh, int_scale_, upper_panel_); n = 1; }
+  else place(layout_, lw, lh, v, int_scale_);
+  int vw = 0, least = 0;
+  for (int i = 0; i < n; ++i) if (v[i].shown) { vw = std::max(vw, v[i].rect.w); least = least ? std::min(least, v[i].rect.w) : v[i].rect.w; }
+  const int s = static_cast<int>(layer_scale2_), full = s * 128;   // the layer's width; the scale is in half units of 128 pixels
+  if (vw <= 0 || full <= 0) return;
+  int want = std::max(1, vw / full) * full;
+  if (want > vw) {
+    // Two screens over one another on a 1080 panel are 720 wide, a 3x layer 768: drawn at the layer's size all the
+    // same and taken down by the display controller. A view much smaller has a smaller layer (gpu3d_scale2_now).
+    if (want * 4 > vw * 5 || !out_->scales_down()) return;
+  } else {
+    // A small second screen keeps a pixel and a half to each of its own, or what the panel gives it if that is less.
+    while (want < vw && static_cast<s64>(least) * want / vw < std::min(384, least)) want += full / 2;
+    if (want >= vw) return;
+  }
+  w = (w * want + vw / 2) / vw; h = (h * want + vw / 2) / vw;
+}
+
+void Display::from_window(int& x, int& y) const {
+  if (!gpu_ || !out_ || !out_->scales()) return;
+  int ww = 0, wh = 0;
+  SDL_GetWindowSize(win_, &ww, &wh);
+  int w = out_->width(), h = out_->height();
+  if (turned_) std::swap(w, h);
+  if (ww > 0 && wh > 0) { x = x * w / ww; y = y * h / wh; }
+#endif
 }
 
 void Display::output_size(int& w, int& h) const {
@@ -127,8 +164,14 @@ bool verbose() { static const bool v = std::getenv("DS_VERBOSE") != nullptr; ret
 } // namespace
 
 double Display::dominant_ratio() const {
+#if DSPERATE_PI4
+  const bool side = layout_.mode == Mode::Side;
+  if (!side && layout_.mode != Mode::DominantV && layout_.mode != Mode::DominantH) return 1.0;
+  if (!side && !layout_.dominant_auto) return layout_.dominant;
+#else
   if (layout_.mode != Mode::DominantV && layout_.mode != Mode::DominantH) return 1.0;
   if (!layout_.dominant_auto) return layout_.dominant;
+#endif
   const int p = layout_.primary, q = 1 - p;
   return views_[p].rect.w > 0 ? static_cast<double>(views_[q].rect.w) / views_[p].rect.w : layout_.dominant_min;
 }
@@ -490,7 +533,12 @@ void Display::sync() const {
   job_ = 0;
 }
 
+#if DSPERATE_PI4
+// The sink at the size the settings now ask for (presented_size). False: it was lost.
+bool Display::fit_gpu() {
+#else
 bool Display::prepare_gpu(GpuFrame& f) {
+#endif
   int w = 0, h = 0;
   presented_size(w, h);
   switch (gpu_->fit(win_, w, h)) {
@@ -502,20 +550,81 @@ bool Display::prepare_gpu(GpuFrame& f) {
     case FramePresenter::Fit::Changed: layout(); break;
     case FramePresenter::Fit::Same: break;
   }
+#if DSPERATE_PI4
+  return true;
+}
+
+bool Display::prepare_gpu(GpuFrame& f) {
+  if (!fit_gpu()) return false;
+#endif
   FramePresenter::Params& p = f.params;
   out_size(p.lw, p.lh);
   for (int i = 0; i < nviews_; ++i) f.v[i] = FramePresenter::View{views_[i].screen, views_[i].rect, views_[i].shown, !views_[i].direct, grid_on(views_[i].screen), plain_screen(views_[i].screen)};
   f.n = nviews_;
   p.rot = rot_; p.inset_alpha = inset_alpha_; p.linear = linear_;
+#if DSPERATE_PI4
+  p.filter_2d = src_gpu_ ? 0 : filter_2d_;
+#endif
   p.seam_blend = src_gpu_ ? 0 : seam_blend_;   // cells at source: their seams were the core's to draw
   p.colour = colour_;
   p.drawn = frontend::Rect{canvas_drawn_.x, canvas_drawn_.y, canvas_drawn_.w, canvas_drawn_.h};
   p.grid = grid_strength_ > 0.0 ? static_cast<u32>(std::lround((1.0 - grid_strength_) * 256.0)) : 256u;
+#if DSPERATE_PI4
+  if (p.drawn.w <= 0 || p.drawn.h <= 0) split_views(f);
+#endif
   canvas_drawn_ = SDL_Rect{0, 0, 0, 0};
   f.p = gpu_.get();
   return true;
 }
 
+#if DSPERATE_PI4
+// Two screens of different sizes are one picture for the GPU, drawn at a size between what each would need and
+// enlarged as a whole. Where the display controller places each on its own, the large one is drawn at its 3D layer's
+// size and the small one at a whole multiple of the DS's that is about its own; nothing is drawn around them.
+// Not with something of the frontend's over them (a menu, a notice), which is laid out on the whole picture.
+void Display::split_views(GpuFrame& f) const {
+  FramePresenter::Params& p = f.params;
+  p.parts = 0;
+  if (!out_ || !out_->takes_parts() || src_gpu_ || p.filter_2d >= 3 || f.n != 2 || !f.v[0].shown || !f.v[1].shown) return;
+  int pw = 0, ph = 0;
+  SDL_GetWindowSize(win_, &pw, &ph);
+  if (turned_) std::swap(pw, ph);
+  const int plw = rotated() ? ph : pw, plh = rotated() ? pw : ph;
+  View on[SCREENS] = {};
+  place(layout_, plw, plh, on, int_scale_);
+  const int full = 128 * static_cast<int>(layer_scale2_);
+  if (full < 768) return;   // no layer finer than the panel's scale to gain by
+  frontend::Rect at[2];
+  s64 drawn = 0;
+  for (int i = 0; i < 2; ++i) {
+    if (on[i].screen != f.v[i].screen || !on[i].shown || on[i].rect.w < 256 || on[i].rect.h < 192) return;
+    if ((f.v[i].blends && p.inset_alpha < 255) || (f.v[i].grid && p.grid < 256)) return;
+    const int w = on[i].rect.w;
+    const int want = w * 10 >= full * 9 ? full : w > 576 ? 768 : w > 288 ? 512 : 256;
+    at[i] = frontend::Rect{0, 0, want, want * 3 / 4};
+    drawn += static_cast<s64>(want) * want * 3 / 4;
+  }
+  if (drawn * 5 > static_cast<s64>(p.lw) * p.lh * 4) return;   // little to gain
+  if (at[0].w + at[1].w <= p.lw && std::max(at[0].h, at[1].h) <= p.lh) at[1].x = at[0].w;
+  else if (at[0].h + at[1].h <= p.lh && std::max(at[0].w, at[1].w) <= p.lw) at[1].y = at[0].h;
+  else return;
+  const auto turn = [this](const frontend::Rect& r, int lw, int lh) {
+    switch (rot_) {
+      case 90:  return frontend::Rect{lh - r.y - r.h, r.x, r.h, r.w};
+      case 180: return frontend::Rect{lw - r.x - r.w, lh - r.y - r.h, r.w, r.h};
+      case 270: return frontend::Rect{r.y, lw - r.x - r.w, r.h, r.w};
+      default:  return r;
+    }
+  };
+  for (int i = 0; i < 2; ++i) {
+    f.v[i].rect = at[i];
+    const frontend::Rect s = turn(at[i], p.lw, p.lh), d = turn(on[i].rect, plw, plh);
+    p.part[i] = ScanoutOut::Part{s.x, s.y, s.w, s.h, d.x, d.y, d.w, d.h};
+  }
+  p.parts = 2;
+}
+
+#endif
 bool Display::merge3d_ok() const { return merge3d_block() == MergeBlock::None; }
 
 Display::MergeBlock Display::merge3d_block() const {
@@ -963,7 +1072,11 @@ void Display::clear_margins(u32* px, u32 pitch, int w, int h) const {
 
 // Accumulated into one rect for the frame (a modal page and a corner label
 // are the two cases; a union costs a few cleared pixels, saves a list).
+#if DSPERATE_PI4
+void Display::note_panel_draw(int x, int y, int w, int h) {
+#else
 void Display::note_canvas_draw(int x, int y, int w, int h) {
+#endif
   if (w <= 0 || h <= 0) return;
   if (canvas_drawn_.w == 0 || canvas_drawn_.h == 0) { canvas_drawn_ = SDL_Rect{x, y, w, h}; return; }
   const int x0 = std::min(canvas_drawn_.x, x), y0 = std::min(canvas_drawn_.y, y);
@@ -1125,9 +1238,18 @@ bool Display::canvas_capable() const {
   return scaled_;   // else the canvas is the frame itself; SDL_Renderer has none
 }
 
+#if DSPERATE_PI4
+bool Display::panel_canvas(CanvasView& out) const {
+#else
 bool Display::canvas(CanvasView& out) const {
+#endif
   sync();
   if (gpu_) {
+#if DSPERATE_PI4
+    // Before the overlay is handed out, not at the draw: a setting changed from the menu can change the output's size
+    // (scale_canvas), and the menu was then painted at the new one in a buffer of the old one, which the draw replaced.
+    if (!const_cast<Display*>(this)->fit_gpu()) return false;
+#endif
     int lw = 0, lh = 0;
     if (!out_size(lw, lh)) return false;
     u32* px = gpu_->overlay(lw, lh);
@@ -1149,6 +1271,38 @@ bool Display::canvas(CanvasView& out) const {
   return true;
 }
 
+#if DSPERATE_PI4
+bool Display::canvas(CanvasView& out) {
+  static const bool upright = std::getenv("DS_UI_UPRIGHT") && std::getenv("DS_UI_UPRIGHT")[0] == '1';
+  ui_turned_ = false;
+  if (!upright || !gpu_ || !rotated()) return panel_canvas(out);
+  if (!panel_canvas(ui_view_)) return false;
+  ui_stage_.resize(static_cast<size_t>(ui_view_.w) * ui_view_.h);
+  ui_turned_ = true;
+  out = CanvasView{ui_stage_.data(), static_cast<u32>(ui_view_.h), ui_view_.h, ui_view_.w};
+  return true;
+}
+
+void Display::note_canvas_draw(int x, int y, int w, int h) {
+  if (!ui_turned_) { note_panel_draw(x, y, w, h); return; }
+  const int lw = ui_view_.w, lh = ui_view_.h;
+  const int x0 = std::max(0, x), y0 = std::max(0, y), x1 = std::min(lh, x + w), y1 = std::min(lw, y + h);
+  if (x0 >= x1 || y0 >= y1) return;
+  // rotate_out()'s mapping, the other way; what is clear leaves what an earlier page or label put there.
+  for (int py = y0; py < y1; ++py) {
+    u32* s = ui_stage_.data() + static_cast<size_t>(py) * lh;
+    for (int px = x0; px < x1; ++px) {
+      if (!s[px]) continue;
+      const int lx = rot_ == 270 ? lw - 1 - py : py, ly = rot_ == 270 ? px : lh - 1 - px;
+      ui_view_.px[static_cast<size_t>(ly) * ui_view_.pitch + lx] = s[px];
+      s[px] = 0;
+    }
+  }
+  if (rot_ == 270) note_panel_draw(lw - y1, x0, y1 - y0, x1 - x0);
+  else note_panel_draw(y0, lh - x1, y1 - y0, x1 - x0);
+}
+
+#endif
 void Display::present() {
   struct NoteShown { ~NoteShown() { note_shown(); } } note_shown_on_exit;
   sync();

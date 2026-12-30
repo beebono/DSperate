@@ -3,8 +3,14 @@
 #pragma once
 #include <functional>
 #include <cstdio>
+#if DSPERATE_PI4
+#include <cstdlib>
+#endif
 #include "core/types.h"
 #include "core/gpu/texcache.h"
+#if DSPERATE_PI4
+#include "core/gpu/tex_upscale.h"
+#endif
 #include "core/gpu/vk/vk_layout.h"
 #include "core/gpu/gpu_raster.h"
 #include <unordered_map>
@@ -91,6 +97,13 @@ public:
   // effect at the next rendered frame (the raster is rebuilt, as for AA).
   void set_gpu_scale2(u32 n) { gpu_scale2_ = n < 2 ? 2 : n > 8 ? 8 : n; }
   u32 gpu_scale2() const;   // what the raster in use draws at (half units)
+#if DSPERATE_PI4
+  // The GPU raster above 1x reads the game's textures at up to `n` times their size (1: off, 2, 4) where a texel is
+  // larger than a pixel (tex_upscale.h; where the raster can: Raster3D::large_textures). Any time: from the next
+  // rendered frame.
+  void set_texture_scale(u32 n) { tex_level_wanted_.store(n >= 4 ? 2 : n >= 2 ? 1 : 0, std::memory_order_relaxed); }
+  bool texture_scale_supported() const { return gpu_on_ && lean_ && lean_->large_textures(); }
+#endif
   void gpu_pin(u64 a, u64 b);   // Raster3D::pin, by FrameRef::gpu_gen
   u32 gpu_scale2_wanted() const { return gpu_scale2_; }
   bool gpu_active() const { return gpu_on_; }
@@ -469,9 +482,41 @@ private:
   // must not shift every later one's number (it reads as the frame before).
   std::atomic<u64> gpu_gen_base_{0};
   u64 gpu_gen_ = 0;          // GPU submits posted (the last frame's is gpu_gen_)
+#if DSPERATE_PI4
+  struct GpuResident {
+    u32 off = 0, words = 0, version = 0;
+    // The same texture larger, by level (twice, four times): `up` is, or is asked for, of up_version's contents, and
+    // where it is in the arena (~0: nowhere yet), all of it once up_done words are its size.
+    u32 up_version = 0; u64 up_key = 0;
+    struct Up { u32 off = ~0u, done = 0, made = 0; bool asked = false; u64 key = 0; std::shared_ptr<const UpTexture> t; } up[2];
+    std::unordered_map<u64, Up> cells;   // the same of a part of it, made alone (TexCell), by place and level
+  };
+#else
   struct GpuResident { u32 off = 0, words = 0, version = 0; };
+#endif
   std::unordered_map<u32, GpuResident> gpu_resident_;   // decoded texture (cache id) -> arena offset
   u32 gpu_arena_top_ = 0;
+#if DSPERATE_PI4
+  // The larger textures. All but the atomics are the submitting thread's.
+  static u32 tex_env() { static const u32 v = [] { const char* e = std::getenv("DS_TEX_SCALE"); return e ? static_cast<u32>(std::atoi(e)) : 0u; }(); return v; }
+  std::atomic<u32> tex_level_wanted_{tex_env() >= 4 ? 2u : tex_env() >= 2 ? 1u : 0u};   // DS_TEX_SCALE=2, 4
+  u32 tex_level_ = 0;                    // the frame being laid out: the largest it uses
+  std::unique_ptr<TexUpscaler> tex_up_;
+  std::atomic<u32> tex_made_seen_{0};    // TexUpscaler::made() as of the last frame laid out: a still picture is drawn again when one more is ready
+  std::atomic<bool> tex_owed_{false};    // one is ready and not all in the arena yet (the frame's share was spent)
+  std::atomic<u32> tex_level_drawn_{0};  // tex_level_ of the last frame laid out
+  struct TexChurn { u32 made = 0, known = 0; };   // per texture: new contents never seen before, and seen
+  std::unordered_map<u32, TexChurn> tex_churn_;
+  u32 tex_budget_ = 0;                   // words the frame may still copy
+  bool tex_stale() const;                // the picture drawn last would be drawn otherwise now
+  void tex_begin();
+  // The part of a texture a flat tile shows. Made larger alone: beside it in the texture lies another tile, which it
+  // must not take colour from or be cut to.
+  struct TexCell { u32 s = 0, t = 0, w = 0, h = 0; };
+  std::vector<u32> tex_cell_;            // one being copied out
+  static bool tex_cell(const vk::GpuPoly& o, const vk::GpuVert* v, TexCell* c);
+  const UpTexture* tex_larger(GpuResident& res, const TextureCache::Ref& r, u32 level, u32 fmt, u32 w, u32 h, const TexCell* cell, u32* arena, u32 cap, u32* off);
+#endif
   bool gpu_arena_reset_ = false;   // gpu_submit refused the frame because the arena was full, and emptied it: the caller submits again
   bool gpu_submit(const Gpu3D& gx, const Polygon* const* polys, u32 npoly);   // false: draw on the CPU instead
   // A stream frame (Gpu3D::render_stream): the vertex stage on the submit thread.

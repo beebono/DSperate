@@ -16,6 +16,15 @@ struct Spirv {
 
 Spirv shader_lean_null();    // a fragment stage with no output (lean_null.frag)
 Spirv shader_tri_fs();       // a fullscreen triangle (the resolve subpass)
+#if DSPERATE_PI4
+// The V3D path (vk_lean.cpp Impl::lite): lean.vert under DS_V3D, lean_v3d.frag as the four draw stages below, lean_v3d_final.frag.
+Spirv shader_v3d_vert();
+Spirv shader_v3d_frag();
+Spirv shader_v3d_frag_early();
+Spirv shader_v3d_frag_opq();
+Spirv shader_v3d_frag_trans();
+Spirv shader_v3d_final();
+#endif
 Spirv shader_lean_vert();    // lean path (vk_lean.cpp): each polygon a fan
 Spirv shader_lean_frag();    // ... its one fragment stage
 Spirv shader_lean_frag_early();   // ... without the alpha test (early depth test) for polygons that cannot fail it
